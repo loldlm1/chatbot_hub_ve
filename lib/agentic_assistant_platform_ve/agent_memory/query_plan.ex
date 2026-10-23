@@ -71,7 +71,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.QueryPlan do
     planner:
       ~w(summary current_state peer_card relevant_conclusions contradictions commitments negative_findings)a,
     final_answer:
-      ~w(summary current_state peer_card relevant_conclusions contradictions negative_findings)a,
+      ~w(summary current_state peer_card relevant_conclusions contradictions commitments negative_findings)a,
     tool_orchestrator: ~w(current_state relevant_conclusions negative_findings)a
   }
 

@@ -6,7 +6,6 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
   alias AgenticAssistantPlatformVe.Assistants.Assistant
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.Session
-  alias AgenticAssistantPlatformVe.LLM.Attempt
   alias AgenticAssistantPlatformVe.Organizations.Organization
   alias AgenticAssistantPlatformVe.Tenants.Tenant
 
@@ -17,6 +16,8 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
   @public_id_bytes 12
 
   schema "rag_retrieval_traces" do
+    field :agent_run_id, Ecto.UUID
+    field :turn_generation, :integer
     field :public_id, :string
     field :scope_type, :string, default: "tenant"
     field :query_hash, :binary
@@ -34,7 +35,6 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     belongs_to :chat_session, Session
     belongs_to :user_message, Message
     belongs_to :assistant_message, Message
-    belongs_to :llm_attempt, Attempt
 
     timestamps(type: :utc_datetime)
   end
@@ -43,6 +43,8 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     trace
     |> cast(attrs, [
       :public_id,
+      :agent_run_id,
+      :turn_generation,
       :scope_type,
       :tenant_id,
       :organization_id,
@@ -50,7 +52,6 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
       :chat_session_id,
       :user_message_id,
       :assistant_message_id,
-      :llm_attempt_id,
       :query_hash,
       :query_redacted,
       :retrieval_mode,
@@ -76,7 +77,7 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
 
   def update_changeset(trace, attrs) do
     trace
-    |> cast(attrs, [:assistant_message_id, :llm_attempt_id, :metadata])
+    |> cast(attrs, [:assistant_message_id, :metadata])
     |> validate_common()
   end
 
@@ -114,13 +115,14 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
       if is_map(metadata), do: [], else: [metadata: "must be a map"]
     end)
     |> validate_owner()
+    |> foreign_key_constraint(:agent_run_id)
+    |> check_constraint(:turn_generation, name: :native_retrieval_generation)
     |> foreign_key_constraint(:tenant_id)
     |> foreign_key_constraint(:organization_id)
     |> foreign_key_constraint(:assistant_id)
     |> foreign_key_constraint(:chat_session_id)
     |> foreign_key_constraint(:user_message_id)
     |> foreign_key_constraint(:assistant_message_id)
-    |> foreign_key_constraint(:llm_attempt_id)
     |> unique_constraint(:public_id)
     |> check_constraint(:public_id, name: :rag_retrieval_traces_public_id_format_check)
     |> check_constraint(:scope_type, name: :rag_retrieval_traces_scope_type_check)

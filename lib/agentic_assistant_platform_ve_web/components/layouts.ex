@@ -330,7 +330,7 @@ defmodule AgenticAssistantPlatformVeWeb.Layouts do
       },
       %{label: "Economics", href: "/admin/economics", icon: "hero-chart-bar", match: :exact},
       %{
-        label: "OpenRouter models",
+        label: "Provider connections",
         href: "/admin/runtime/models",
         icon: "hero-cpu-chip",
         match: :exact

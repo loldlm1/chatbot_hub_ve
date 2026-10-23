@@ -75,6 +75,181 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RouterTest do
     %{ref: ref, scope: owner, run: run, lease: lease}
   end
 
+  test "native diagnostics count actual sends and preserve absent usage and zero", f do
+    {:ok, connection} = Connections.put_api_key(f.ref, f.scope, :openai, "PRIVATE-PRIMARY")
+    ready!(connection, "exact-model")
+    {:ok, first} = Router.prepare(f.lease, request())
+    {:ok, _} = Router.start(first, f.lease, "synthetic first send")
+
+    assert {:ok, _} =
+             Settlement.observe_usage(first, %{"input_tokens" => 0, "output_tokens" => 12})
+
+    {:ok, _} = Settlement.close(first, :completed)
+    {:ok, second} = Router.prepare(f.lease, request())
+    {:ok, _} = Router.start(second, f.lease, "synthetic second send")
+    {:ok, _} = Settlement.close(second, :completed)
+    {:ok, unsent} = Router.prepare(f.lease, request())
+    {:ok, _} = Settlement.release_unsent(unsent)
+    rows = AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatches.list(f.scope)
+    assert length(rows) == 2
+    one = Enum.find(rows, &(&1.id == first.id))
+    assert one.input_tokens == 0 and one.output_tokens == 12
+    assert is_nil(one.provider_actual_cost_micros)
+    assert one.usage_source == "provider_reported"
+    two = Enum.find(rows, &(&1.id == second.id))
+    assert is_nil(two.input_tokens) and is_nil(two.output_tokens)
+    assert two.usage_source == "missing"
+
+    assert {:error, :not_found} =
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatches.get(
+               {:tenant, scope_fixture().tenant_id},
+               first.id
+             )
+
+    project_usage(first.id)
+    project_usage(second.id)
+    events = Repo.all(AgenticAssistantPlatformVe.Usage.Event)
+    assert length(events) == 2
+
+    assert Enum.all?(
+             events,
+             &(&1.llm_attempt_count == 1 and &1.reference_type == "agent_dispatch")
+           )
+
+    assert Enum.sort(Enum.map(events, & &1.reference_public_id)) ==
+             Enum.sort([first.id, second.id])
+
+    refute inspect(rows) =~ "synthetic first send"
+    refute inspect(rows) =~ "PRIVATE"
+  end
+
+  test "completed inference keeps unknown fallback cost distinct from settled zero", f do
+    permit = fallback!(f)
+    {:ok, _} = Settlement.close(permit, :completed)
+
+    assert {:ok, row} =
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatches.get(f.scope, permit.id)
+
+    assert row.outcome == "completed" and row.accounting_status == "unknown"
+    assert is_nil(row.provider_actual_cost_micros)
+    assert {:ok, _} = Settlement.observe(permit, "native-audit-generation", "0")
+
+    assert {:ok, row} =
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatches.get(f.scope, permit.id)
+
+    assert row.outcome == "completed" and row.accounting_status == "finished"
+    assert row.provider_actual_cost_micros == 0
+
+    scope =
+      AgenticAssistantPlatformVe.Tenants.get_tenant!(elem(f.scope, 1))
+      |> AgenticAssistantPlatformVe.Tenants.scope_for_tenant()
+
+    {:ok, filters} = AgenticAssistantPlatformVe.AdminOperations.Filters.parse(%{})
+
+    assert [conversation] =
+             AgenticAssistantPlatformVe.AdminOperations.ConversationExplorer.list(scope, filters).rows
+
+    assert conversation.known_cost_micros == 0
+
+    assert AgenticAssistantPlatformVe.AdminOperations.NativeDiagnostics.summary(scope).provider_actual_cost_micros ==
+             0
+
+    project_usage(permit.id)
+    assert [event] = Repo.all(AgenticAssistantPlatformVe.Usage.Event)
+    assert event.metadata["cost_known"] == true
+    assert event.provider_actual_cost_micros == 0
+  end
+
+  test "financial settlement commits even if its durable usage projection fails", f do
+    permit = fallback!(f)
+    dispatch = Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatch, permit.id)
+    # A deliberately invalid diagnostics dimension simulates a projection failure.
+    dispatch |> Ecto.Changeset.change(model: String.duplicate("x", 200)) |> Repo.update!()
+    assert {:ok, _} = Settlement.observe(permit, "oversized-authoritative-charge", "3000")
+
+    assert Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.Reservation, permit.id).actual_micros ==
+             3_000_000_000
+
+    assert {:error, :allowance_reconciliation_required} = Router.prepare(f.lease, request())
+
+    assert_enqueued(
+      worker: AgenticAssistantPlatformVe.AgentRuntime.Inference.DispatchProjectionWorker,
+      args: %{"dispatch_id" => permit.id}
+    )
+
+    assert {:error, :usage_projection_unavailable} =
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.DispatchProjectionWorker.perform(
+               %Oban.Job{args: %{"dispatch_id" => permit.id}}
+             )
+
+    assert Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.Reservation, permit.id).actual_micros ==
+             3_000_000_000
+
+    Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatch, permit.id)
+    |> Ecto.Changeset.change(model: "synthetic/model")
+    |> Repo.update!()
+
+    project_usage(permit.id)
+    assert [event] = Repo.all(AgenticAssistantPlatformVe.Usage.Event)
+    assert event.provider_actual_cost_micros == 3_000_000_000
+  end
+
+  test "abandoned actual sends remain represented after recovery without provider metadata", f do
+    permit = fallback!(f)
+
+    Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatch, permit.id)
+    |> Ecto.Changeset.change(permit_until: DateTime.add(DateTime.utc_now(), -1, :second))
+    |> Repo.update!()
+
+    assert {:ok, 1} = Admission.transaction(fn now -> Settlement.reap!(now) end)
+    project_usage(permit.id)
+    assert [event] = Repo.all(AgenticAssistantPlatformVe.Usage.Event)
+    assert event.llm_attempt_count == 1
+    assert event.metadata["cost_known"] == false
+    assert event.metadata["usage_source"] == "missing"
+  end
+
+  test "rerolling a mutable dispatch replaces obsolete status groups", f do
+    {:ok, connection} = Connections.put_api_key(f.ref, f.scope, :openai, "PRIVATE-PRIMARY")
+    ready!(connection, "exact-model")
+    {:ok, permit} = Router.prepare(f.lease, request())
+    {:ok, _} = Router.start(permit, f.lease, "synthetic rollup send")
+    {:ok, _} = Settlement.observe_usage(permit, %{"input_tokens" => 0})
+    date = Date.utc_today()
+    {:tenant, tenant_id} = f.scope
+    project_usage(permit.id)
+    assert {:ok, _} = AgenticAssistantPlatformVe.Usage.rollup_tenant_date(tenant_id, date)
+    {:ok, _} = Settlement.close(permit, :completed)
+    project_usage(permit.id)
+    assert {:ok, _} = AgenticAssistantPlatformVe.Usage.rollup_tenant_date(tenant_id, date)
+
+    assert Repo.aggregate(AgenticAssistantPlatformVe.Usage.DailyRollup, :sum, :llm_attempt_count) ==
+             1
+  end
+
+  defp project_usage(id) do
+    assert :ok =
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.DispatchProjectionWorker.perform(
+               %Oban.Job{args: %{"dispatch_id" => id}}
+             )
+  end
+
+  test "store input ceiling is independent of reserved output while verified context covers both",
+       f do
+    {:ok, connection} = Connections.put_api_key(f.ref, f.scope, :openai, "PRIVATE-PRIMARY")
+    ready!(connection, "exact-model", 32_768)
+    assert {:ok, permit} = Router.prepare(f.lease, %{input_tokens: 16_000, max_tokens: 2_000})
+    assert {:ok, _} = Settlement.release_unsent(permit)
+
+    assert {:error, :context_limit} =
+             Router.prepare(f.lease, %{input_tokens: 16_001, max_tokens: 1})
+
+    ready!(connection, "exact-model", 17_000)
+
+    assert {:error, :context_limit} =
+             Router.prepare(f.lease, %{input_tokens: 16_000, max_tokens: 2_000})
+  end
+
   test "admission requires exact proof and a one-use, current dispatch capability", f do
     {:ok, pending} = Connections.put_api_key(f.ref, f.scope, :openai, "PRIVATE-PRIMARY")
     assert {:error, :provider_unverified} = Router.prepare(f.lease, request())
@@ -262,7 +437,14 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RouterTest do
     permit = fallback!(f)
     Settlement.observe(permit, "owned-later-conflict", nil)
     Settlement.close(permit, :timeout)
-    jobs = from(j in Oban.Job, where: fragment("?->>'dispatch_id' = ?", j.args, ^permit.id))
+
+    jobs =
+      from(j in Oban.Job,
+        where:
+          j.worker == "AgenticAssistantPlatformVe.AgentRuntime.Inference.ReconciliationWorker" and
+            fragment("?->>'dispatch_id' = ?", j.args, ^permit.id)
+      )
+
     assert Repo.aggregate(jobs, :count) == 1
     Repo.update_all(jobs, set: [state: "completed"])
     Settlement.observe(permit, "owned-later-conflict", "0")
@@ -405,12 +587,12 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RouterTest do
   end
 
   # Synthetic proof is a transport fixture, never live account evidence.
-  defp ready!(public, model) do
+  defp ready!(public, model, context_window \\ 16_384) do
     connection = Repo.get!(ProviderConnection, public.id)
-    selection = %{"model" => model, "reasoning" => "low", "context_window" => 16_384}
+    selection = %{"model" => model, "reasoning" => "low", "context_window" => context_window}
 
     digest =
-      :crypto.hash(:sha256, :erlang.term_to_binary({model, "low", 16_384}))
+      :crypto.hash(:sha256, :erlang.term_to_binary({model, "low", context_window}))
       |> Base.encode16(case: :lower)
 
     proof = %{

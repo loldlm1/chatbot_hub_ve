@@ -1,7 +1,7 @@
 %Doctor.Config{
   ignore_modules: [
     ~r/^Inspect\./,
-    ~r/^AgenticAssistantPlatformVe\.(Ecommerce|LLM)\.MockProvider$/,
+    ~r/^AgenticAssistantPlatformVe\.Ecommerce\.MockProvider$/,
     ~r/^AgenticAssistantPlatformVe\.PostgrexTypes$/
   ],
   ignore_paths: [

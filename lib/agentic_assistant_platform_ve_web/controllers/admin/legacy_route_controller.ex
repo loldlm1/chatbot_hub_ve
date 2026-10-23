@@ -1,16 +1,14 @@
 defmodule AgenticAssistantPlatformVeWeb.Admin.LegacyRouteController do
   use AgenticAssistantPlatformVeWeb, :controller
 
-  alias AgenticAssistantPlatformVe.LLM.OpenRouterModel
   alias AgenticAssistantPlatformVe.Tenants
 
   @operations_filter_keys ~w(
     cursor diagnosis evidence_level from model outcome page page_size phase route sort to
   )
-  @model_statuses ["all" | OpenRouterModel.statuses()]
 
   def models(conn, _params) do
-    redirect_with_query(conn, ~p"/admin/runtime/models", model_filters(conn.query_params))
+    redirect(conn, to: ~p"/admin/runtime/models")
   end
 
   def jobs(conn, _params), do: redirect(conn, to: ~p"/admin/system/jobs")
@@ -38,15 +36,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.LegacyRouteController do
       conn,
       tenant_id,
       ~p"/admin/tenants/#{tenant_id}/turns/#{turn_id}",
-      operation_filters(conn.query_params)
-    )
-  end
-
-  def attempt(conn, %{"tenant_id" => tenant_id, "attempt_id" => attempt_id}) do
-    tenant_redirect(
-      conn,
-      tenant_id,
-      ~p"/admin/tenants/#{tenant_id}/attempts/#{attempt_id}",
       operation_filters(conn.query_params)
     )
   end
@@ -95,11 +84,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.LegacyRouteController do
   end
 
   defp operation_filters(params), do: allowlisted_query(params, @operations_filter_keys)
-
-  defp model_filters(%{"status" => status}) when status in @model_statuses,
-    do: [{"status", status}]
-
-  defp model_filters(_params), do: []
 
   defp allowlisted_query(params, keys) do
     Enum.flat_map(keys, fn key ->

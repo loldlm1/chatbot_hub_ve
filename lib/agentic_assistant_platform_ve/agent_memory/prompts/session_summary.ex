@@ -8,7 +8,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Prompts.SessionSummary do
   alias AgenticAssistantPlatformVe.AgentMemory.Observation
   alias AgenticAssistantPlatformVe.AgentMemory.SessionSummary
   alias AgenticAssistantPlatformVe.Chat.Redactor
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
 
   @max_summary_chars 7_500
   @max_source_chars 3_500

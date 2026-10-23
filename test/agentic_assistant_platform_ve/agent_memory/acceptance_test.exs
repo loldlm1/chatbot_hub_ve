@@ -1,70 +1,16 @@
 defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
-  use AgenticAssistantPlatformVe.DataCase, async: true
+  use AgenticAssistantPlatformVe.DataCase, async: false
 
   alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.Acceptance
   alias AgenticAssistantPlatformVe.AgentMemory.Evals.Fixture
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt
-  alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts
-  alias AgenticAssistantPlatformVe.LLM.Error
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.Usage
+  alias AgenticAssistantPlatformVe.AgentRuntime.MemoryFixtures, as: Native
 
   @fixture_path "test/support/fixtures/agent_memory/phase_48_eval_cases.json"
 
-  defmodule InvalidShapeThenValidationProvider do
-    @behaviour AgenticAssistantPlatformVe.LLM.Provider
-
-    @impl true
-    def complete(request, _opts) do
-      [candidate_ref] = request.metadata["memory_validation_candidate_refs"]
-
-      [%{"source_event_ids" => source_event_ids, "source_message_ids" => source_message_ids}] =
-        request.metadata["memory_validation_candidates"]
-
-      output =
-        case Process.get(:validation_invalid_shape_seen?) do
-          true ->
-            %{
-              "decisions" => [
-                %{
-                  "candidate_ref" => candidate_ref,
-                  "status" => "supported",
-                  "risk_category" => "current_intent",
-                  "reason" => "supported_by_cited_events",
-                  "source_event_ids" => source_event_ids,
-                  "source_message_ids" => source_message_ids
-                }
-              ]
-            }
-
-          _other ->
-            Process.put(:validation_invalid_shape_seen?, true)
-
-            %{
-              "decisions" => [
-                %{
-                  "candidate_ref" => candidate_ref,
-                  "status" => "supported"
-                }
-              ]
-            }
-        end
-
-      Response.new(%{
-        content: Jason.encode!(output),
-        provider: "fake",
-        model: request.model,
-        usage: Usage.new(%{input_tokens: 20, output_tokens: 8}),
-        latency_ms: 1
-      })
-    end
-
-    @impl true
-    def stream(_request, _opts), do: {:error, Error.invalid_request("not used")}
-  end
-
   setup do
+    Native.enable()
     scope = scope_fixture()
     chat_session = chat_session_fixture(scope)
     message = chat_message_fixture(scope, chat_session, "Necesito una llave de paso")
@@ -118,7 +64,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     {:ok, derivation_attempt} = derivation_attempt_fixture(context, output)
 
     assert {:ok, result} =
-             Acceptance.accept_derivation_attempt(
+             accept(
                context.scope,
                context.memory_session,
                derivation_attempt
@@ -171,7 +117,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     {:ok, derivation_attempt} = derivation_attempt_fixture(context, output)
 
     assert {:ok, result} =
-             Acceptance.accept_derivation_attempt(
+             accept(
                context.scope,
                context.memory_session,
                derivation_attempt
@@ -200,7 +146,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     {:ok, derivation_attempt} = derivation_attempt_fixture(context, output)
 
     assert {:ok, result} =
-             Acceptance.accept_derivation_attempt(
+             accept(
                context.scope,
                context.memory_session,
                derivation_attempt
@@ -217,47 +163,37 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
              )
   end
 
-  test "retries invalid semantic validation shape before promoting candidates", context do
-    Process.delete(:validation_invalid_shape_seen?)
-
+  test "invalid semantic validation is terminal without schema retry or promotion", context do
     output =
       empty_output()
       |> Map.put("candidate_conclusions", [
         conclusion_candidate(context, "Current intent is finding a llave de paso.")
       ])
 
-    {:ok, derivation_attempt} = derivation_attempt_fixture(context, output)
+    {:ok, derivation} = derivation_attempt_fixture(context, output)
 
-    assert {:ok, result} =
-             Acceptance.accept_derivation_attempt(
-               context.scope,
-               context.memory_session,
-               derivation_attempt,
-               provider: :fake,
-               provider_module: InvalidShapeThenValidationProvider,
-               model: "fake:test",
-               llm_response_retry_budget: 1
+    Application.put_env(
+      :agentic_assistant_platform_ve,
+      :native_memory_test_output,
+      :invalid_validation
+    )
+
+    assert {:error, _} = accept(context.scope, context.memory_session, derivation)
+
+    assert [] =
+             AgentMemory.list_conclusions(context.scope, context.memory_session,
+               status: "accepted"
              )
 
-    assert [_accepted] = result.accepted
-    assert result.validation_attempt.status == "succeeded"
-    assert result.validation_attempt.metadata["retry_policy"] == "structured_contract_retry"
-    assert result.validation_attempt.sanitized_output["accepted_count"] == 1
-
-    assert [succeeded, failed] =
+    assert [%{status: "failed"}] =
              AgentMemory.list_reasoning_attempts(context.scope, context.memory_session,
                attempt_type: "memory_validation"
              )
 
-    assert succeeded.id == result.validation_attempt.id
-    assert failed.status == "failed"
-    assert failed.metadata["contract_failure"] == "invalid_shape"
-    assert failed.metadata["response_retry_decision"] == "route_retry"
+    lease = Process.get(:native_memory_test_lease)
 
-    assert [_conclusion] =
-             AgentMemory.list_conclusions(context.scope, context.memory_session,
-               status: "accepted"
-             )
+    assert Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Run, lease.run_id).provider_calls ==
+             2
   end
 
   test "rejects cross-tenant acceptance", context do
@@ -269,7 +205,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     other_scope = scope_fixture()
 
     assert {:error, :not_found} =
-             Acceptance.accept_derivation_attempt(
+             accept(
                other_scope,
                context.memory_session,
                derivation_attempt
@@ -282,33 +218,24 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
   end
 
   defp derivation_attempt_fixture(context, output) do
-    {:ok, attempt} =
-      ReasoningAttempts.create_started(context.scope, context.memory_session, %{
-        attempt_type: "memory_derivation",
-        schema_name: "agent_memory.memory_derivation",
-        schema_version: 1,
-        schema_hash: hash("derivation schema"),
-        input_hash: hash("derivation input"),
-        source_start_sequence: context.message.sequence,
-        source_end_sequence: context.message.sequence,
-        source_message_ids: [context.message.id],
-        source_event_ids: [context.event.id]
-      })
+    lease = Native.claim(context.scope, context.memory_session, output)
+    Process.put(:native_memory_test_lease, lease)
 
-    ReasoningAttempts.mark_succeeded(context.scope, attempt, response_fixture(output), output)
+    Native.with_heartbeat(lease, fn ->
+      AgenticAssistantPlatformVe.AgentMemory.Deriver.derive(
+        context.scope,
+        context.memory_session,
+        Native.opts(lease)
+      )
+    end)
   end
 
-  defp response_fixture(output) do
-    {:ok, response} =
-      Response.new(%{
-        content: Jason.encode!(output),
-        provider: "fake",
-        model: "fake:test",
-        usage: %Usage{input_tokens: 30, output_tokens: 12},
-        latency_ms: 0
-      })
+  defp accept(scope, memory, attempt) do
+    lease = Process.get(:native_memory_test_lease)
 
-    response
+    Native.with_heartbeat(lease, fn ->
+      Acceptance.accept_derivation_attempt(scope, memory, attempt, Native.opts(lease))
+    end)
   end
 
   defp empty_output do
@@ -352,6 +279,5 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.AcceptanceTest do
     }
   end
 
-  defp hash(value), do: :crypto.hash(:sha256, value)
   defp future, do: DateTime.add(DateTime.utc_now(:second), 7, :day)
 end

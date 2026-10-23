@@ -4,13 +4,14 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RequestPolicy do
 
   @oauth_fields ~w(model input instructions tools tool_choice parallel_tool_calls reasoning text store stream)
   @api_fields @oauth_fields ++ ~w(max_output_tokens temperature top_p)
-  @openrouter_fields ~w(model messages tools tool_choice parallel_tool_calls reasoning reasoning_effort stream stream_options max_tokens max_completion_tokens temperature top_p provider usage n)
+  @openrouter_fields ~w(model messages tools tool_choice parallel_tool_calls reasoning reasoning_effort stream stream_options max_tokens max_completion_tokens temperature top_p provider usage n response_format)
 
   def validate(model, body, opts) when is_binary(body) and byte_size(body) <= 1_048_576 do
     with {:ok, %{"model" => id, "stream" => true} = data} <- Jason.decode(body),
          true <- id == model.model,
          true <- oauth_fields?(model, data, opts),
          true <- reasoning?(model, data),
+         true <- response_format?(model.provider, data, opts[:response_format]),
          true <- inputs?(model.provider, data),
          true <- tools?(model.provider, Map.get(data, "tools", []), opts[:tools] || []),
          true <- choice?(data["tool_choice"], opts[:tool_choice]) do
@@ -23,6 +24,31 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.RequestPolicy do
   end
 
   def validate(_, _, _), do: {:error, :invalid_exact_request}
+
+  defp response_format?(:openrouter, data, nil), do: not Map.has_key?(data, "response_format")
+  defp response_format?(:openai, data, nil), do: is_nil(get_in(data, ["text", "format"]))
+
+  defp response_format?(
+         provider,
+         data,
+         %{
+           "type" => "json_schema",
+           "json_schema" => %{"name" => name, "strict" => true, "schema" => schema} = json
+         } = expected
+       )
+       when is_binary(name) and is_map(schema) do
+    valid = Regex.match?(~r/\A[A-Za-z0-9_-]{1,64}\z/, name)
+
+    case provider do
+      :openrouter ->
+        valid and data["response_format"] == expected
+
+      :openai ->
+        valid and get_in(data, ["text", "format"]) == Map.put(json, "type", "json_schema")
+    end
+  end
+
+  defp response_format?(_, _, _), do: false
 
   defp oauth_fields?(%{auth: {:oauth, _}}, data, _opts),
     do: data["store"] == false and Enum.all?(Map.keys(data), &(&1 in @oauth_fields))

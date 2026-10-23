@@ -6,9 +6,9 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Prompts.MemoryDeriver do
   alias AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryDerivationContract
   alias AgenticAssistantPlatformVe.AgentMemory.Event
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
-  alias AgenticAssistantPlatformVe.LLM.Message
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
-  alias AgenticAssistantPlatformVe.LLM.Request
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Message
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Request
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
   @default_max_events 24

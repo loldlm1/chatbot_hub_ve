@@ -1,236 +1,259 @@
 defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttemptRunner do
-  @moduledoc """
-  Persists AgentMemory LLM runtime attempts as reasoning attempt audit records.
+  @moduledoc "Semantic memory phases over the single fenced BeamWeaver/ReqLLM inference boundary."
+  import Ecto.Query
+  alias AgenticAssistantPlatformVe.{AgentMemory, Repo}
 
-  `LLM.AttemptRuntime` owns provider execution, response contract validation,
-  bounded same-route retry, and ordered-route fallback. This adapter keeps
-  AgentMemory persistence tenant/session-scoped and records one
-  `ReasoningAttempt` per runtime try without storing raw prompts, messages, or
-  provider bodies.
-  """
+  alias AgenticAssistantPlatformVe.AgentRuntime.{
+    Admission,
+    CheckpointStore,
+    Lease,
+    MemoryExecution
+  }
 
-  alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt
-  alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts
-  alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
-  alias AgenticAssistantPlatformVe.LLM.AttemptRuntime
-  alias AgenticAssistantPlatformVe.LLM.AttemptRuntime.Result
-  alias AgenticAssistantPlatformVe.LLM.AttemptRuntime.Run
-  alias AgenticAssistantPlatformVe.LLM.ContractFailure
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.Request
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.Tenants.Scope
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{
+    AdmittedModel,
+    Dispatch,
+    Error,
+    Response,
+    Usage
+  }
 
-  @doc """
-  Executes a bounded LLM runtime and persists safe reasoning attempt records.
+  alias BeamWeaver.{Agent, Core.Message}
 
-  Options:
-
-  - `:attempt_attrs` - base attributes for every persisted reasoning attempt.
-  - `:validator` - response parser callback passed to `LLM.AttemptRuntime`.
-  - `:success_metadata` - map or one-arity function merged on final success.
-  - `:persist_success?` - when false, leaves the final success attempt started
-    so callers can mark it succeeded inside their own transaction.
-  """
-  def complete(
-        %Scope{} = scope,
-        %MemorySession{} = memory_session,
-        %Request{} = request,
-        llm_opts,
-        opts \\ []
-      )
-      when is_list(llm_opts) and is_list(opts) do
-    attempt_attrs = opts |> Keyword.get(:attempt_attrs, %{}) |> Map.new()
-    runtime_opts = runtime_opts(attempt_attrs, opts, llm_opts)
-
-    case AttemptRuntime.complete_with_retries(request, llm_opts, runtime_opts) do
-      {:ok, %Run{} = run} ->
-        persist_run(scope, memory_session, run, attempt_attrs, opts)
-
-      {:error, %Run{} = run} ->
-        persist_run(scope, memory_session, run, attempt_attrs, opts)
+  def complete(scope, memory, request, runtime_opts, opts \\ []) do
+    with %Lease{} = lease <- runtime_opts[:lease],
+         {:ok, attempt} <-
+           MemoryExecution.start_phase(
+             lease,
+             scope,
+             memory,
+             request,
+             Map.new(opts[:attempt_attrs] || %{})
+           ) do
+      execute(lease, scope, attempt, request, runtime_opts, opts)
+    else
+      _ -> {:error, Error.new(:provider_unavailable, "Memory execution unavailable")}
     end
   end
 
-  defp persist_run(
-         %Scope{} = scope,
-         %MemorySession{} = memory_session,
-         %Run{} = run,
-         attempt_attrs,
-         opts
-       ) do
-    persist_success? = Keyword.get(opts, :persist_success?, true)
-    success_metadata = Keyword.get(opts, :success_metadata, %{})
+  defp execute(_lease, _scope, %{status: "failed"} = attempt, _request, _runtime_opts, _opts),
+    do:
+      {:error,
+       %{
+         attempts: [attempt],
+         reason: Error.new(:provider_unavailable, "Memory phase unavailable")
+       }}
 
-    run.attempts
-    |> Enum.with_index(1)
-    |> Enum.reduce_while({:ok, []}, fn {%Result{} = result, index}, {:ok, persisted} ->
-      decision = decision_for_result(run, index)
-      attrs = attrs_for_result(attempt_attrs, result, run, decision, index)
+  defp execute(lease, scope, attempt, request, runtime_opts, opts) do
+    with {:ok, response} <- infer(lease, attempt, request, runtime_opts),
+         {:ok, output} <- opts[:validator].(response),
+         {:ok, persisted} <- persist(lease, scope, attempt, response, output, opts) do
+      {:ok,
+       %{
+         attempt: persisted,
+         attempts: [persisted],
+         response: response,
+         output: output,
+         run: %{id: lease.run_id}
+       }}
+    else
+      {:error, %Error{} = error} ->
+        failed(lease, scope, attempt, error)
 
-      with {:ok, started} <- ReasoningAttempts.create_started(scope, memory_session, attrs),
-           {:ok, persisted_attempt} <-
-             persist_result(scope, started, result, success_metadata, persist_success?) do
-        {:cont, {:ok, persisted ++ [persisted_attempt]}}
+      _ ->
+        failed(
+          lease,
+          scope,
+          attempt,
+          Error.new(:provider_unavailable, "Memory phase unavailable")
+        )
+    end
+  rescue
+    _ ->
+      failed(lease, scope, attempt, Error.new(:provider_unavailable, "Memory phase unavailable"))
+  catch
+    _, _ ->
+      failed(lease, scope, attempt, Error.new(:provider_unavailable, "Memory phase unavailable"))
+  end
+
+  defp infer(_lease, %{status: "succeeded"} = attempt, _request, _runtime_opts) do
+    keys =
+      if attempt.attempt_type == "memory_derivation",
+        do: AgentMemory.Contracts.MemoryDerivationContract.root_keys(),
+        else: ["decisions"]
+
+    Response.new(
+      content: Jason.encode!(Map.take(attempt.sanitized_output, keys)),
+      provider: attempt.provider,
+      model: attempt.model,
+      usage: %Usage{
+        input_tokens: attempt.input_tokens || 0,
+        output_tokens: attempt.output_tokens || 0
+      },
+      latency_ms: attempt.latency_ms || 0
+    )
+  end
+
+  defp infer(lease, attempt, request, runtime_opts) do
+    with {:ok, current} <- MemoryExecution.context(lease) do
+      remaining =
+        max(DateTime.diff(current.run.active_until, DateTime.utc_now(), :millisecond), 1)
+
+      system =
+        request.messages
+        |> Enum.filter(&(&1.role == "system"))
+        |> Enum.map_join("\n", & &1.content)
+
+      model =
+        AdmittedModel.new(lease,
+          client:
+            runtime_opts[:client] ||
+              AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient,
+          invocation_id: attempt.agent_invocation_id,
+          input_tokens: 16_000,
+          max_tokens: 900,
+          max_output_characters: 16_000
+        )
+
+      config = %{
+        "configurable" => %{"thread_id" => lease.run_id, "checkpoint_ns" => attempt.attempt_type}
+      }
+
+      native_opts = [
+        config: config,
+        context: %{lease: lease},
+        model_opts: [
+          stream: true,
+          trace?: false,
+          response_format: request.metadata["response_format"]
+        ],
+        trace?: false,
+        run_timeout: remaining,
+        step_timeout: remaining
+      ]
+
+      with {:ok, agent} <-
+             Agent.build(
+               model: model,
+               tools: [],
+               system_prompt: system,
+               checkpointer: CheckpointStore.new(lease),
+               recursion_limit: 3,
+               run_timeout: remaining,
+               step_timeout: remaining
+             ),
+           :ok <- invoke_phase(agent, attempt, request, native_opts),
+           {:ok, %{next: [], interrupts: [], values: %{messages: messages}}} <-
+             Agent.get_state(agent, config: config),
+           %Message{role: :assistant, tool_calls: []} = final <- List.last(messages),
+           %Dispatch{} = dispatch <-
+             Repo.one(
+               from(d in Dispatch,
+                 where:
+                   d.run_id == ^lease.run_id and d.invocation_id == ^attempt.agent_invocation_id and
+                     not is_nil(d.attempt) and d.outcome == "completed",
+                 order_by: [desc: d.attempt],
+                 limit: 1
+               ),
+               log: false
+             ) do
+        Response.new(
+          content: Message.text(final),
+          provider: dispatch.provider,
+          model: dispatch.model,
+          usage: Usage.new(final.usage_metadata || %{}),
+          latency_ms: 0
+        )
       else
-        {:error, reason} -> {:halt, {:error, reason}}
+        _ -> {:error, Error.new(:provider_unavailable, "Memory phase unavailable")}
+      end
+    end
+  end
+
+  defp invoke_phase(agent, attempt, request, opts) do
+    case Agent.get_state(agent, Keyword.take(opts, [:config])) do
+      {:ok, %{next: [], interrupts: []}} ->
+        :ok
+
+      state ->
+        # A persisted final checkpoint can finish without network work. An
+        # incomplete phase with any actual send has an unknown local result;
+        # recovery cannot turn it into another retry/fallback invocation.
+        sent? =
+          Repo.exists?(
+            from(d in Dispatch,
+              where:
+                d.run_id == ^attempt.agent_run_id and
+                  d.invocation_id == ^attempt.agent_invocation_id and not is_nil(d.attempt)
+            ),
+            log: false
+          )
+
+        if sent? do
+          {:error, :memory_phase_result_unavailable}
+        else
+          case state do
+            {:ok, %{interrupts: []}} ->
+              normalize(Agent.invoke(agent, %{}, Keyword.put(opts, :resume, nil)))
+
+            :error ->
+              messages =
+                request.messages
+                |> Enum.reject(&(&1.role == "system"))
+                |> Enum.map(&Message.new!(String.to_existing_atom(&1.role), &1.content))
+
+              normalize(Agent.invoke(agent, %{messages: messages}, opts))
+
+            _ ->
+              {:error, :incompatible_checkpoint}
+          end
+        end
+    end
+  end
+
+  defp normalize({:ok, _}), do: :ok
+  defp normalize(_), do: {:error, :memory_phase_unavailable}
+
+  defp persist(lease, scope, attempt, response, output, opts) do
+    Admission.with_lease(lease, fn _, _ ->
+      if Keyword.get(opts, :persist_success?, true) do
+        extra =
+          case opts[:success_metadata] do
+            fun when is_function(fun, 1) -> fun.(output)
+            %{} = map -> map
+            _ -> %{}
+          end
+
+        case AgentMemory.ReasoningAttempts.mark_succeeded(scope, attempt, response, output,
+               metadata: extra
+             ) do
+          {:ok, updated} -> updated
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      else
+        attempt
       end
     end)
-    |> case do
-      {:ok, persisted_attempts} ->
-        finish(run, persisted_attempts)
-
-      {:error, reason} ->
-        {:error, reason}
-    end
   end
 
-  defp persist_result(
-         scope,
-         %ReasoningAttempt{} = attempt,
-         %Result{status: :succeeded, response: %Response{} = response, normalized: output} =
-           result,
-         success_metadata,
-         true
-       ) do
-    metadata = success_metadata(success_metadata, output)
+  defp failed(lease, scope, attempt, error) do
+    result =
+      Admission.with_lease(lease, fn _, _ ->
+        case AgentMemory.ReasoningAttempts.mark_failed(scope, attempt, error) do
+          {:ok, failed} -> failed
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end)
 
-    ReasoningAttempts.mark_succeeded(scope, attempt, response, output, %{
-      metadata: Map.merge(result.metadata, metadata)
-    })
-  end
-
-  defp persist_result(
-         _scope,
-         %ReasoningAttempt{} = attempt,
-         %Result{status: :succeeded},
-         _success_metadata,
-         false
-       ),
-       do: {:ok, attempt}
-
-  defp persist_result(scope, %ReasoningAttempt{} = attempt, %Result{} = result, _metadata, _flag) do
-    error = result.error || LLMError.invalid_response("LLM attempt failed")
-
-    ReasoningAttempts.mark_failed(scope, attempt, error,
-      metadata: Map.merge(result.metadata, classification_metadata(result))
-    )
-  end
-
-  defp finish(%Run{status: :succeeded, result: %Result{} = result} = run, persisted_attempts) do
-    {:ok,
-     %{
-       attempt: List.last(persisted_attempts),
-       attempts: persisted_attempts,
-       response: result.response,
-       output: result.normalized,
-       run: run
-     }}
-  end
-
-  defp finish(%Run{status: :failed, result: %Result{} = result} = run, persisted_attempts) do
     {:error,
      %{
-       attempts: persisted_attempts,
-       reason: result.error || LLMError.invalid_response("LLM attempt failed"),
-       run: run
+       attempts: [
+         case result do
+           {:ok, value} -> value
+           _ -> attempt
+         end
+       ],
+       reason: error
      }}
   end
-
-  defp runtime_opts(attempt_attrs, opts, llm_opts) do
-    attempt_attrs
-    |> Map.take([:attempt_type, :schema_name, :schema_version, :schema_hash])
-    |> Map.to_list()
-    |> Keyword.merge(
-      [
-        validator: Keyword.get(opts, :validator),
-        max_attempts: Keyword.get(opts, :max_attempts) || Keyword.get(llm_opts, :max_attempts)
-      ]
-      |> Enum.reject(fn {_key, value} -> is_nil(value) end)
-    )
-  end
-
-  defp attrs_for_result(attempt_attrs, %Result{} = result, %Run{} = run, decision, index) do
-    plan = result.plan
-
-    metadata =
-      attempt_attrs
-      |> Map.get(:metadata, %{})
-      |> Map.merge(result.metadata)
-      |> Map.merge(classification_metadata(result))
-      |> Map.merge(decision_metadata(decision))
-      |> Map.merge(%{
-        "attempt_runtime_status" => Atom.to_string(result.status),
-        "attempt_runtime_index" => index,
-        "attempt_runtime_attempt_count" => length(run.attempts),
-        "response_retry_decision" => response_retry_decision(decision)
-      })
-
-    attempt_attrs
-    |> Map.drop([:metadata])
-    |> Map.merge(%{
-      provider: plan.selected_provider || plan.provider,
-      model: plan.selected_model || plan.model,
-      metadata: metadata
-    })
-  end
-
-  defp decision_for_result(%Run{} = run, index) do
-    result = Enum.at(run.attempts, index - 1)
-
-    if match?(%Result{status: :succeeded}, result) do
-      nil
-    else
-      failure_index =
-        run.attempts
-        |> Enum.take(index)
-        |> Enum.count(&(not match?(%Result{status: :succeeded}, &1)))
-
-      Enum.at(run.decisions, failure_index - 1)
-    end
-  end
-
-  defp decision_metadata(%{} = decision), do: decision
-  defp decision_metadata(_decision), do: %{}
-
-  defp classification_metadata(%Result{
-         status: :contract_error,
-         classification: %ContractFailure{} = classification
-       }),
-       do: contract_failure_metadata(classification)
-
-  defp classification_metadata(%Result{
-         error: %LLMError{} = error,
-         classification: %ContractFailure{} = classification
-       }) do
-    if ContractFailure.structured_contract_failure?(error) do
-      contract_failure_metadata(classification)
-    else
-      %{}
-    end
-  end
-
-  defp classification_metadata(_result), do: %{}
-
-  defp contract_failure_metadata(%ContractFailure{} = classification) do
-    %{
-      "contract_failure" => classification.failure,
-      "failure_category" => classification.category
-    }
-  end
-
-  defp response_retry_decision(%{"retry_policy" => "structured_contract_retry"}),
-    do: "route_retry"
-
-  defp response_retry_decision(%{"retry_policy" => "ordered_route_fallback"}),
-    do: "ordered_route_fallback"
-
-  defp response_retry_decision(%{"retry_policy" => "stop"}),
-    do: "terminal_phase_failure"
-
-  defp response_retry_decision(_decision), do: nil
-
-  defp success_metadata(fun, output) when is_function(fun, 1), do: fun.(output)
-  defp success_metadata(%{} = metadata, _output), do: metadata
-  defp success_metadata(_metadata, _output), do: %{}
 end

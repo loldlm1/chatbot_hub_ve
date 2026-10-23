@@ -13,6 +13,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
     Connections,
     ConnectionProfiles,
     Allowances,
+    ProofRuns,
     OAuthLoopback
   }
 
@@ -139,6 +140,21 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
   end
 
   def event("reload", _, socket), do: reload(socket)
+
+  def event("prove", %{"id" => id, "profile" => profile}, socket) do
+    with true <- transport_ready?(),
+         {id, ""} <- Integer.parse(id),
+         {:ok, _run} <- ProofRuns.enqueue(ref(socket), socket.assigns.provider_scope, id, profile) do
+      {:noreply,
+       put_flash(
+         socket,
+         :info,
+         "Inference verification queued. Refresh connection status after completion."
+       )}
+    else
+      _ -> failed(socket)
+    end
+  end
 
   def event("fallback", %{"enabled" => enabled}, socket) when enabled in ["true", "false"] do
     result(
@@ -323,9 +339,19 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
           class="space-y-2 border-t border-base-300 pt-3"
         >
           <p>{row.provider} · {row.auth_mode} · {row.status}</p>
-          <p :for={{profile, selection} <- row.selections}>
-            {profile}: {selection["model"]} / {selection["reasoning"]}
-          </p>
+          <div :for={{profile, selection} <- row.selections}>
+            <p>{profile}: {selection["model"]} / {selection["reasoning"]}</p>
+            <button
+              type="button"
+              class="btn btn-sm"
+              id={"provider-prove-#{row.id}-#{profile}"}
+              phx-click="provider:prove"
+              phx-value-id={row.id}
+              phx-value-profile={profile}
+            >
+              Verify {profile} inference
+            </button>
+          </div>
           <button class="btn btn-sm" phx-click="provider:discover" phx-value-id={row.id}>
             Discover account models
           </button>

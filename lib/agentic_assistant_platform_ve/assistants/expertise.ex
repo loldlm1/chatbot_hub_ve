@@ -1,7 +1,7 @@
 defmodule AgenticAssistantPlatformVe.Assistants.Expertise do
   alias AgenticAssistantPlatformVe.Assistants.ExpertiseProfile
   alias AgenticAssistantPlatformVe.Chat.PromptXml
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
 
   @default_character_budget 1_800
   @planner_character_budget 1_000

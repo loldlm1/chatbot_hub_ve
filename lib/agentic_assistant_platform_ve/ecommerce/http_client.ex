@@ -98,6 +98,8 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClient do
       receive_timeout: connection.receive_timeout,
       connect_options: [timeout: connection.connect_timeout],
       http_errors: :return,
+      redirect: false,
+      retry: false,
       max_retries: 0
     )
   end

@@ -106,7 +106,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReconciliationWorker
                  :conflict -> [status: "unknown", outcome: "ineligible"]
                end
 
-             dispatch |> Ecto.Changeset.change(attrs) |> Repo.update!(log: false)
+             updated = dispatch |> Ecto.Changeset.change(attrs) |> Repo.update!(log: false)
+             AgenticAssistantPlatformVe.AgentRuntime.Inference.Settlement.record_usage!(updated)
              outcome
            end) do
       if outcome == :conflict, do: {:error, :accounting_pending}, else: :ok

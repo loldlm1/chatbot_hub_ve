@@ -6,7 +6,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt do
   alias AgenticAssistantPlatformVe.AgentMemory.ChangesetHelpers
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.Chat.Session, as: ChatSession
-  alias AgenticAssistantPlatformVe.LLM.Attempt, as: LLMAttempt
   alias AgenticAssistantPlatformVe.Tenants.Tenant
 
   @attempt_types ~w(memory_derivation memory_validation summary context_assembly consolidation dream)
@@ -39,7 +38,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt do
     belongs_to :tenant, Tenant
     belongs_to :memory_session, MemorySession, foreign_key: :agent_memory_session_id
     belongs_to :chat_session, ChatSession
-    belongs_to :llm_attempt, LLMAttempt
+    field :agent_run_id, Ecto.UUID
+    field :agent_invocation_id, Ecto.UUID
 
     timestamps(type: :utc_datetime)
   end
@@ -53,7 +53,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt do
       :tenant_id,
       :agent_memory_session_id,
       :chat_session_id,
-      :llm_attempt_id,
+      :agent_run_id,
+      :agent_invocation_id,
       :attempt_type,
       :status,
       :provider,
@@ -108,7 +109,11 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt do
     |> foreign_key_constraint(:tenant_id)
     |> foreign_key_constraint(:agent_memory_session_id)
     |> foreign_key_constraint(:chat_session_id)
-    |> foreign_key_constraint(:llm_attempt_id)
+    |> foreign_key_constraint(:agent_run_id)
+    |> unique_constraint([:agent_run_id, :attempt_type],
+      name: :agent_memory_reasoning_run_phase_index
+    )
+    |> unique_constraint(:agent_invocation_id)
     |> check_constraint(:attempt_type, name: :am_reasoning_attempts_type_check)
     |> check_constraint(:status, name: :am_reasoning_attempts_status_check)
     |> check_constraint(:schema_version, name: :am_reasoning_schema_version_check)

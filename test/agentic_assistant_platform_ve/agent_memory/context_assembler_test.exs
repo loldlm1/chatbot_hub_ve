@@ -4,7 +4,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
   alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.ContextAssembler
   alias AgenticAssistantPlatformVe.Chat
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
 
   setup do
     scope = scope_fixture()
@@ -92,7 +92,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
                context.scope,
                context.chat_session,
                Chat.list_recent_messages(context.scope, context.chat_session),
-               phase: :planner,
+               phase: :final_answer,
                prompt_budget: PromptBudget.new(target_input_tokens: 500),
                max_context_tokens: 600,
                latest_message: latest_message
@@ -103,7 +103,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
     assert "summary" in layer_names
     assert "peer_card" in layer_names
     assert "commitments" in layer_names
-    assert "planner_recent_transcript" in layer_names
+    assert "recent_transcript" in layer_names
 
     assert Enum.find(result.messages, &(&1.metadata["context_layer"] == "commitments")).content =~
              "previously listed options"
@@ -112,6 +112,20 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
     assert result.context_manifest_metadata["context_assembler"]["version"]
     assert result.context_manifest_metadata["transcript_window"]["selected_message_count"] >= 2
     assert result.source_token_counts["summary"] > 0
+
+    assert {:ok, native} =
+             AgenticAssistantPlatformVe.AgentRuntime.StorefrontPrompt.messages(
+               %{scope: context.scope, session: context.chat_session},
+               %{user_message: latest_message}
+             )
+
+    text = Enum.map_join(native, "\n", &BeamWeaver.Core.Message.text/1)
+    assert text =~ "previously listed options"
+
+    assert Enum.count(
+             native,
+             &(BeamWeaver.Core.Message.text(&1) == latest_message.content_redacted)
+           ) == 1
   end
 
   test "records deterministic omissions and keeps secrets out of layers", context do
@@ -276,7 +290,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
     assert summary_message
     assert summary_message.content =~ "Referencia de fondo solamente"
     assert summary_message.content =~ "El ultimo mensaje del cliente prevalece"
-    assert summary_message.content =~ "manifest de capacidades actual"
+    assert summary_message.content =~ "perfil y las herramientas autorizadas"
     assert summary_message.content =~ "carrito"
     assert summary_message.metadata["authority"] == "reference_only"
 
@@ -296,8 +310,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextAssemblerTest do
              },
              %{
                "rank" => 3,
-               "source" => "workflow_state",
-               "policy" => "authoritative_current_workflow"
+               "source" => "native_profile",
+               "policy" => "server_owned_profile_and_tool_grants"
              },
              %{
                "rank" => 4,

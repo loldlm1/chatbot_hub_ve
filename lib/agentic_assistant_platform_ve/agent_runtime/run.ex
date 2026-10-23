@@ -9,6 +9,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Run do
     field :tenant_id, :integer
     field :organization_id, :integer
     field :chat_session_id, :integer
+    field :chat_turn_id, :integer
+    field :turn_generation, :integer
     field :conversation_key, :string
     field :profile, :string
     field :profile_version, :integer, default: 1

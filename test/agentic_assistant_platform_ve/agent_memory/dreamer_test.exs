@@ -144,6 +144,23 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.DreamerTest do
              )
   end
 
+  test "expired observations cannot become durable memory before pruning", c do
+    observation =
+      append_observation(c, "Expired preference",
+        metadata: %{"risk_category" => "durable_preference"}
+      )
+
+    observation
+    |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(:second), -1, :second))
+    |> Repo.update!()
+
+    assert {:skip, :no_accepted_observations} =
+             AgentMemory.dream_consolidate(c.scope, c.memory_session)
+
+    assert [] = AgentMemory.list_conclusions(c.scope, c.memory_session)
+    assert [] = AgentMemory.list_peer_cards(c.scope, c.shopper)
+  end
+
   defp append_observation(context, content, opts \\ []) do
     message = chat_message_fixture(context.scope, context.chat_session, content)
 

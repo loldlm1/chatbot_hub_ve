@@ -17,6 +17,27 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
     {:ok, bypass: bypass, connection: connection(bypass)}
   end
 
+  test "commerce credentials and content never follow a redirect", %{
+    bypass: bypass,
+    connection: connection
+  } do
+    owner = self()
+
+    Bypass.expect_once(bypass, "GET", "/agentic-assistant-platform/v1/health", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_header("location", "http://127.0.0.1:#{bypass.port}/redirected")
+      |> Plug.Conn.resp(302, "")
+    end)
+
+    Bypass.stub(bypass, "GET", "/redirected", fn conn ->
+      send(owner, :followed_redirect)
+      json(conn, 200, %{"status" => "ok"})
+    end)
+
+    assert {:error, %Error{type: :bad_status, status: 302}} = HttpClient.health(connection)
+    refute_received :followed_redirect
+  end
+
   test "consumes unchanged Spree 6 producer pages, detail and negative live facts", %{
     bypass: bypass,
     connection: connection

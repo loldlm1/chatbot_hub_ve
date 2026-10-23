@@ -11,7 +11,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.LegacyRouteControllerTest do
       |> log_in_operator(operator)
       |> get(~p"/admin/openrouter-models?status=validation_failed&return_to=https://evil.test")
 
-    assert redirected_to(conn, 302) == ~p"/admin/runtime/models?status=validation_failed"
+    assert redirected_to(conn, 302) == ~p"/admin/runtime/models"
 
     conn =
       build_conn()
@@ -45,8 +45,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.LegacyRouteControllerTest do
        ~p"/admin/tenants/#{tenant.id}/conversations/session_public?model=fake%3Atest"},
       {~p"/admin/tenants/#{tenant.id}/chat-turns/turn_public",
        ~p"/admin/tenants/#{tenant.id}/turns/turn_public"},
-      {~p"/admin/tenants/#{tenant.id}/llm-attempts/123",
-       ~p"/admin/tenants/#{tenant.id}/attempts/123"},
       {~p"/admin/tenants/#{tenant.id}/catalog",
        ~p"/admin/tenants/#{tenant.id}/knowledge/catalog"},
       {~p"/admin/tenants/#{tenant.id}/catalog/456",

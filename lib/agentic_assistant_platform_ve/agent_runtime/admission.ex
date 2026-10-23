@@ -73,7 +73,6 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
     unless Limits.enabled?(), do: Repo.rollback(:runtime_disabled)
     Scope.lock!(lease.scope)
     run = get_locked!(lease.scope, lease.run_id)
-    Scope.run!(run, now)
 
     valid =
       run.status == "running" and run.root_id == lease.root_id and
@@ -82,6 +81,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
         not is_nil(run.active_until) and DateTime.compare(run.active_until, now) == :gt
 
     unless valid, do: Repo.rollback(:stale_execution)
+    Scope.run!(run, now)
 
     if run.parent_id do
       root = get_locked!(lease.scope, run.root_id)

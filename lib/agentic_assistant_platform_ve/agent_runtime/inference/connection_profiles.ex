@@ -1,6 +1,11 @@
 defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionProfiles do
   @moduledoc "Exact account discovery and profile selection; neither supplies inference proof."
-  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{Connections, ModelCatalog, OAuthHTTP}
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{
+    Connections,
+    ModelCatalog,
+    OAuthHTTP,
+    ProfileProof
+  }
 
   def discover(ref, scope, id, client \\ OAuthHTTP) do
     with {:ok, connection} <- Connections.snapshot(ref, scope, id),
@@ -27,12 +32,19 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionProfiles d
                ModelCatalog.select(current.catalog["models"] || [], model, reasoning) do
           selection = Map.new(selection, fn {key, value} -> {to_string(key), value} end)
 
-          {:ok,
-           %{
-             selections: Map.put(current.selections, profile, selection),
-             proofs: Map.delete(current.proofs, profile),
-             status: "pending_proof"
-           }}
+          changes = %{
+            selections: Map.put(current.selections, profile, selection),
+            proofs: Map.delete(current.proofs, profile)
+          }
+
+          candidate = struct(current, changes)
+
+          status =
+            if Enum.any?(["storefront", "admin"], &ProfileProof.valid?(candidate, &1)),
+              do: "ready",
+              else: "pending_proof"
+
+          {:ok, Map.put(changes, :status, status)}
         end
       end)
     end

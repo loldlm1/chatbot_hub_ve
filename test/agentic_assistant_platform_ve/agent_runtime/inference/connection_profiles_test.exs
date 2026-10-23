@@ -5,6 +5,34 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionProfilesTe
   alias AgenticAssistantPlatformVe.Accounts
   alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{Connections, ConnectionProfiles}
 
+  test "selecting a second profile preserves the proven profile's availability", ctx do
+    alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{ProfileProof, ProviderConnection}
+    {:ok, _} = ConnectionProfiles.discover(ctx.ref, ctx.scope, ctx.id, __MODULE__.Catalog)
+
+    {:ok, _} =
+      ConnectionProfiles.select(ctx.ref, ctx.scope, ctx.id, "storefront", "exact-model", "low")
+
+    current = Repo.get!(ProviderConnection, ctx.id)
+
+    proof = %{
+      "completed" => true,
+      "auth_version" => current.auth_version,
+      "selection_digest" =>
+        Base.encode16(ProfileProof.digest(current.selections["storefront"]), case: :lower)
+    }
+
+    current
+    |> Ecto.Changeset.change(status: "ready", proofs: %{"storefront" => proof})
+    |> Repo.update!()
+
+    assert {:ok, updated} =
+             ConnectionProfiles.select(ctx.ref, ctx.scope, ctx.id, "admin", "exact-model", "low")
+
+    assert updated.status == "ready"
+    assert {:ok, _} = Connections.resolve(ctx.scope, :openai, "storefront")
+    assert {:error, :provider_unverified} = Connections.resolve(ctx.scope, :openai, "admin")
+  end
+
   defmodule Catalog do
     def models(_),
       do:

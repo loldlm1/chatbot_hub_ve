@@ -11,7 +11,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentMemory.SessionSummary
   alias AgenticAssistantPlatformVe.Chat.Session, as: ChatSession
-  alias AgenticAssistantPlatformVe.LLM.Attempt, as: LLMAttempt
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
@@ -119,7 +118,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
 
   def create_reasoning_attempt(%Scope{} = scope, %MemorySession{} = memory_session, attrs) do
     with :ok <- ensure_memory_session(scope, memory_session),
-         :ok <- ensure_optional_owned_id(scope, attrs, :llm_attempt_id, LLMAttempt),
+         :ok <- ensure_native_reasoning_binding(scope, memory_session, attrs),
          :ok <-
            ensure_optional_owned_ids(
              scope,
@@ -239,7 +238,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
 
   def create_context_manifest(%Scope{} = scope, %MemorySession{} = memory_session, attrs) do
     with :ok <- ensure_memory_session(scope, memory_session),
-         :ok <- ensure_optional_owned_id(scope, attrs, :llm_attempt_id, LLMAttempt),
          :ok <- ensure_optional_owned_id(scope, attrs, :reasoning_attempt_id, ReasoningAttempt) do
       attrs =
         ContextManifest
@@ -259,6 +257,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       Event
       |> where([event], event.tenant_id == ^scope.tenant_id)
       |> where([event], event.agent_memory_session_id == ^memory_session.id)
+      |> where([event], event.expires_at > ^DateTime.utc_now(:second))
       |> order_by([event], asc: event.inserted_at, asc: event.id)
       |> limit(^limit_option(opts))
       |> Repo.all()
@@ -440,6 +439,27 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Store do
       nil -> :ok
       id when is_integer(id) -> ensure_owned_id(scope, id, schema)
       _other -> {:error, :not_found}
+    end
+  end
+
+  defp ensure_native_reasoning_binding(scope, memory_session, attrs) do
+    case {fetch_attr(attrs, :agent_run_id, nil), fetch_attr(attrs, :agent_invocation_id, nil)} do
+      {nil, nil} ->
+        :ok
+
+      {run_id, invocation} when is_binary(run_id) and is_binary(invocation) ->
+        if Ecto.UUID.cast(invocation) != :error and
+             Repo.exists?(
+               from(c in AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution.Cycle,
+                 where:
+                   c.run_id == ^run_id and c.tenant_id == ^scope.tenant_id and
+                     c.agent_memory_session_id == ^memory_session.id
+               ),
+               log: false
+             ), do: :ok, else: {:error, :not_found}
+
+      _ ->
+        {:error, :not_found}
     end
   end
 

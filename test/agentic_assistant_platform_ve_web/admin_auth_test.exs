@@ -3,7 +3,6 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
 
   alias AgenticAssistantPlatformVe.Accounts
   alias AgenticAssistantPlatformVe.Chat
-  alias AgenticAssistantPlatformVe.LLM.Attempts
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants
   alias AgenticAssistantPlatformVeWeb.AdminAuth
@@ -27,11 +26,6 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
     "/admin/tenants/1/llm-operations",
     "/admin/tenants/1/conversations/aapv_session",
     "/admin/tenants/1/turns/aapv_turn",
-    "/admin/tenants/1/attempts/1",
-    "/admin/tenants/1/exports/sessions/aapv_session",
-    "/admin/tenants/1/exports/turns/aapv_turn",
-    "/admin/tenants/1/exports/attempts/1",
-    "/admin/tenants/1/exports/analytics",
     "/admin/system/jobs",
     "/admin/runtime/models",
     "/admin/jobs",
@@ -44,8 +38,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
     "/admin/tenants/1/sync-runs",
     "/admin/tenants/1/rag",
     "/admin/tenants/1/chat-sessions/aapv_session",
-    "/admin/tenants/1/chat-turns/aapv_turn",
-    "/admin/tenants/1/llm-attempts/1"
+    "/admin/tenants/1/chat-turns/aapv_turn"
   ]
 
   test "every protected admin GET redirects an unauthenticated operator to login" do
@@ -68,6 +61,48 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
     assert html =~ "Operations overview"
     assert html =~ operator.email
     refute html =~ " · owner"
+  end
+
+  test "connected owner views recheck disabled, demoted and revoked sessions before reads or writes" do
+    for invalidation <- [:disable, :demote, :revoke] do
+      operator = operator_fixture()
+      conn = log_in_operator(build_conn(), operator)
+      {:ok, overview, _} = live(conn, ~p"/admin")
+      {:ok, economics, _} = live(conn, ~p"/admin/economics")
+
+      case invalidation do
+        :disable -> {:ok, _} = Accounts.disable_user(operator)
+        :demote -> set_legacy_role!(operator, "viewer")
+        :revoke -> Accounts.delete_user_session_token(get_session(conn, :operator_token))
+      end
+
+      render_click(overview, "refresh")
+      assert_redirect(overview, ~p"/admin/login")
+      name = "Denied scenario #{invalidation}"
+
+      render_submit(economics, "save_scenario", %{
+        "calculator" => %{
+          "name" => name,
+          "provider" => "qa-provider",
+          "model" => "qa-model",
+          "currency" => "USD",
+          "input_price_per_million" => "0.1",
+          "output_price_per_million" => "0.2",
+          "margin_benefit_percent" => "50",
+          "mean_input_tokens" => "100",
+          "mean_output_tokens" => "50",
+          "total_messages" => "100",
+          "active" => "true"
+        }
+      })
+
+      assert_redirect(economics, ~p"/admin/login")
+
+      refute Enum.any?(
+               AgenticAssistantPlatformVe.Usage.list_pricing_scenarios(),
+               &(&1.name == name)
+             )
+    end
   end
 
   test "a stale non-owner session is denied by HTTP and LiveView owner policies" do
@@ -112,7 +147,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
     end
   end
 
-  test "session, turn, and attempt resources cannot cross tenant scope" do
+  test "session and turn resources cannot cross tenant scope" do
     operator = operator_fixture()
     tenant = tenant_fixture(name: "Scoped Admin Tenant")
     other_tenant = tenant_fixture(name: "Other Admin Tenant")
@@ -126,22 +161,9 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
                enqueue?: false
              )
 
-    assert {:ok, attempt} =
-             Attempts.create_started(scope, %{
-               chat_session_id: session.id,
-               user_message_id: turn.user_message_id,
-               provider: "fake",
-               model: "fake:test",
-               attempt_number: 1,
-               input_hash: :crypto.hash(:sha256, "phase51 scope"),
-               input_message_count: 1,
-               metadata: %{"workflow_phase" => "planner"}
-             })
-
     scoped_routes = [
-      {~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}", "Session workspace"},
-      {~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}", "Turn workspace"},
-      {~p"/admin/tenants/#{tenant.id}/attempts/#{attempt.id}", "LLM attempt inspector"}
+      {~p"/admin/tenants/#{tenant.id}/conversations/#{session.public_id}", "Conversation"},
+      {~p"/admin/tenants/#{tenant.id}/turns/#{turn.public_id}", "Turn"}
     ]
 
     for {path, heading} <- scoped_routes do
@@ -155,8 +177,7 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuthTest do
 
     cross_tenant_routes = [
       ~p"/admin/tenants/#{other_tenant.id}/conversations/#{session.public_id}",
-      ~p"/admin/tenants/#{other_tenant.id}/turns/#{turn.public_id}",
-      ~p"/admin/tenants/#{other_tenant.id}/attempts/#{attempt.id}"
+      ~p"/admin/tenants/#{other_tenant.id}/turns/#{turn.public_id}"
     ]
 
     for path <- cross_tenant_routes do

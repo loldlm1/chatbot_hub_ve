@@ -108,6 +108,57 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ValidatorTest do
     assert rejected["reason"] == "invalid_source_event"
   end
 
+  test "each candidate's messages must belong to its own cited events", c do
+    other = chat_message_fixture(c.scope, c.chat_session, "Prefiero azul")
+
+    {:ok, event} =
+      AgentMemory.append_event(c.scope, c.memory_session, %{
+        event_key: "validator-pair:#{other.id}",
+        event_type: "user_message",
+        role: "user",
+        content_redacted: other.content_redacted,
+        source_start_sequence: other.sequence,
+        source_end_sequence: other.sequence,
+        source_message_ids: [other.id],
+        privacy_class: "redacted_message",
+        retention_policy: "recent_7d",
+        expires_at: future()
+      })
+
+    output =
+      output_with(
+        "observations",
+        candidate(c, "Invalid borrowed message", source_message_ids: [other.id])
+      )
+
+    output =
+      Map.put(output, "assistant_commitments", [
+        Map.drop(
+          candidate(c, "Second valid event",
+            source_event_ids: [event.id],
+            source_message_ids: [other.id]
+          ),
+          ["observation_type", "level"]
+        )
+      ])
+
+    assert {:ok, %{accepted: [_], rejected: [rejected]}} =
+             Validator.validate_output(c.scope, c.memory_session, output)
+
+    assert rejected["reason"] == "source_message_not_cited_by_event"
+  end
+
+  test "expired source events cannot validate accepted memory", c do
+    c.event
+    |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(:second), -1, :second))
+    |> Repo.update!()
+
+    output = output_with("observations", candidate(c, "Expired fact"))
+
+    assert {:ok, %{accepted: [], rejected: [%{"reason" => "invalid_source_event"}]}} =
+             Validator.validate_output(c.scope, c.memory_session, output)
+  end
+
   defp output_with(category, item) do
     %{
       "observations" => [],

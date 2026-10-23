@@ -15,7 +15,7 @@ Node/npm for assets, and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypt
 Rails and the Next storefront are independent repositories/toolchains.
 
 Before setup, select an owned development database. `mix setup` creates/migrates
-that database, seeds the model catalog and installs/builds npm-managed assets.
+that database, prints the native-profile setup guidance and installs/builds npm-managed assets.
 It does not provision a tenant, operator, widget, origins or commerce credentials.
 Never run reset/setup against preserved data as a debugging shortcut.
 
@@ -65,13 +65,15 @@ The custom Rails contract stays `/agentic-assistant-platform/v1`, version
 `2026-05-07`, alongside Spree 6's native Store API v3. Phoenix search cards link
 to native product detail; their citation IDs are never cart variants.
 
-Local/test LLM and embeddings default to fake/deterministic providers.
-Bumblebee/model downloads and live paid providers require separate intentional
-configuration. The authorized agent-runtime replacement preserves public widget and
-retrieval contracts. Live OAuth proof is pending and unverified connections stay disabled.
-The owner models panel includes separate tenant/organization registrations,
-encrypted explicit API keys, official local OAuth and exact model selection.
-Connecting or selecting a model does not prove inference or enable new chat.
+Storefront execution uses the built-in BeamWeaver/ReqLLM profile and defaults to
+disabled. Local tests use explicit synthetic provider boundaries; document
+embeddings remain deterministic unless deliberately configured. Bumblebee/model
+downloads and real inference require intentional configuration. Public widget
+and lexical retrieval contracts remain compatible. The owner provider panel has
+separate tenant/organization registrations, encrypted API keys, official local
+OAuth and exact model/reasoning proof. Live OAuth proof remains pending;
+unverified connections cannot serve inference. The admin profile remains
+unavailable until its native Spree authority/approval increment.
 
 ## Verification
 
@@ -91,10 +93,10 @@ checks against unfamiliar resources.
 - [Agent guide](AGENTS.md): invariants, specialist roles, pinned skills and runtime fit guidance.
 - [Architecture](docs/architecture.md): repository boundaries and current model.
 - [Commerce and security contract](docs/ecommerce-integration-contract.md).
-- [Workflow authority and lifecycle](docs/workflows.md).
+- [Agent execution and lifecycle](docs/workflows.md).
 - [Operations, local acceptance and recovery](docs/operations.md).
 
 These six narratives replace the historical phase tree. Git retains prior prose;
 tracked schemas, examples, fixtures, diagrams and skill notices stay in place.
 There is no defined staging/production VPS. Local validation does not authorize
-remote activation, deployment or production/organization workflow adoption.
+remote activation, deployment or external-provider readiness.

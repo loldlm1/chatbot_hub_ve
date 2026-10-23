@@ -21,8 +21,6 @@ defmodule AgenticAssistantPlatformVe.Application do
         AgenticAssistantPlatformVe.AgentRuntime.RecoveryScheduler,
         {AgenticAssistantPlatformVe.RateLimit,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rate_limit)},
-        AgenticAssistantPlatformVe.LLM.ConcurrencyLimiter,
-        AgenticAssistantPlatformVe.LLM.ProviderPacer,
         {AgenticAssistantPlatformVe.RAG.Cache,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rag)[:retrieval_cache] || []}
       ]

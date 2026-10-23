@@ -48,6 +48,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RecoveryWorker do
               run = Repo.get!(Run, id, log: false)
 
               cond do
+                AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.cancellation_pending?(run) ->
+                  AgentRuntime.cancel_tree!(run, "cancelled")
+
                 not Limits.enabled?() and run.status in ["queued", "running", "awaiting_approval"] ->
                   AgentRuntime.cancel_tree!(run, "cancelled")
 
@@ -68,6 +71,10 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RecoveryWorker do
 
           case result do
             {:ok, _} ->
+              Run
+              |> Repo.get(id, log: false)
+              |> AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.notify_terminal()
+
               true
 
             {:error, :scope_unavailable} ->
@@ -76,6 +83,16 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RecoveryWorker do
                 Admission.transaction(fn _ ->
                   run = Repo.get!(Run, id, log: false)
                   AgentRuntime.cancel_tree!(run, "cancelled")
+                end)
+              )
+
+            {:error, reason}
+            when reason in [:memory_binding_unavailable, :memory_sources_unavailable] ->
+              match?(
+                {:ok, _},
+                Admission.transaction(fn _ ->
+                  run = Repo.get!(Run, id, log: false)
+                  AgentRuntime.cancel_tree!(run, "unavailable")
                 end)
               )
 

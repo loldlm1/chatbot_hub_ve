@@ -3,18 +3,18 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
   use Oban.Testing, repo: AgenticAssistantPlatformVe.Repo
 
   alias AgenticAssistantPlatformVe.ApiKeys
-  alias AgenticAssistantPlatformVe.Catalog
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.ToolActivity
   alias AgenticAssistantPlatformVe.Chat.TurnEvents
   alias AgenticAssistantPlatformVe.Chat.TurnLifecycle
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.StreamEvent
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
+  alias AgenticAssistantPlatformVe.Chat.StreamEvent
   alias AgenticAssistantPlatformVe.Tenants
 
-  import AgenticAssistantPlatformVe.EcommerceFixtures
-
-  setup :restore_runtime_adoption_config
+  setup do
+    AgenticAssistantPlatformVe.AgentRuntime.WidgetFixtures.enable()
+    :ok
+  end
 
   describe "widget CORS" do
     test "allows configured tenant origins for preflight requests", %{conn: conn} do
@@ -408,7 +408,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
   end
 
   describe "POST /api/v1/widget/sessions/:session_id/messages" do
-    test "stores a redacted user message and returns a fake assistant response", %{conn: conn} do
+    test "stores a redacted user message and returns a native assistant response", %{conn: conn} do
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
 
@@ -435,297 +435,15 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
 
       assert assistant_json["role"] == "assistant"
       assert assistant_json["sequence"] == 2
-      assert assistant_json["content_redacted"] =~ "No tengo suficiente informacion"
-      assert assistant_json["metadata"]["provider"] == "fake"
-      assert assistant_json["metadata"]["model"] == "fake:test"
+      assert assistant_json["content_redacted"] == "Hola, puedo ayudarte."
+      assert assistant_json["metadata"]["provider"] == "openai"
+      assert assistant_json["metadata"]["model"] == "synthetic/memory"
       refute inspect(assistant_json) =~ raw_token
       refute Map.has_key?(assistant_json, "id")
 
       assert [stored_message, stored_assistant] = Chat.list_recent_messages(scope, session)
       assert stored_message.content_redacted == message_json["content_redacted"]
       assert stored_assistant.content_redacted == assistant_json["content_redacted"]
-    end
-
-    test "fake widget mode does not depend on the global OpenRouter default", %{conn: conn} do
-      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
-
-      on_exit(fn ->
-        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
-      end)
-
-      Application.put_env(
-        :agentic_assistant_platform_ve,
-        :llm,
-        original_config
-        |> Keyword.put(:default_provider, :openrouter)
-        |> Keyword.put(:default_model, "openai/gpt-oss-120b:free")
-        |> Keyword.update(:openrouter, [], &Keyword.put(&1, :api_key, nil))
-      )
-
-      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
-      session = chat_session_fixture(scope, origin: origin)
-
-      conn =
-        conn
-        |> widget_headers(raw_token, origin)
-        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
-          tenant_public_id: tenant.public_id,
-          message: "Necesito ayuda general"
-        })
-
-      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
-      assert assistant_json["metadata"]["provider"] == "fake"
-      assert assistant_json["metadata"]["model"] == "fake:test"
-      refute inspect(assistant_json) =~ raw_token
-    end
-
-    test "fake planned widget mode does not expose catalog citations without selected products",
-         %{conn: conn} do
-      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
-      setting = connection_setting_fixture(scope)
-      session = chat_session_fixture(scope, origin: origin)
-
-      product =
-        ecommerce_product(
-          external_id: "prod_red",
-          name: "Zapatos rojos deportivos",
-          description: "Zapatos livianos para correr"
-        )
-
-      assert {:ok, {:inserted, _document}} = Catalog.upsert_product(scope, setting, product)
-
-      conn =
-        conn
-        |> widget_headers(raw_token, origin)
-        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
-          tenant_public_id: tenant.public_id,
-          message: "Busco zapatos rojos"
-        })
-
-      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
-      refute assistant_json["content_redacted"] =~ "Zapatos rojos deportivos"
-
-      grounding = assistant_json["metadata"]["grounding"] || %{}
-      refute Map.has_key?(grounding, "citations")
-      refute inspect(grounding) =~ "#{scope.tenant_id}"
-      refute inspect(grounding) =~ raw_token
-      refute inspect(grounding) =~ "ecommerce_connection_setting_id"
-    end
-
-    test "uses tenant live OpenRouter catalog settings when explicitly enabled", %{conn: conn} do
-      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
-      bypass = Bypass.open()
-
-      on_exit(fn ->
-        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
-      end)
-
-      configure_openrouter_test_endpoint(original_config, bypass)
-
-      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
-      session = chat_session_fixture(scope, origin: origin)
-
-      widget_settings_fixture(scope,
-        llm_mode: "live_openrouter",
-        live_llm_routes: ["openrouter/openai/gpt-oss-120b"],
-        live_llm_daily_attempt_limit: 10
-      )
-
-      request_phases = start_supervised!({Agent, fn -> [] end})
-
-      Bypass.expect(bypass, "POST", "/chat/completions", fn conn ->
-        assert ["Bearer sk-test"] = Plug.Conn.get_req_header(conn, "authorization")
-        assert {:ok, body, conn} = Plug.Conn.read_body(conn)
-        payload = Jason.decode!(body)
-        phase = widget_openrouter_phase(payload, Agent.get(request_phases, & &1))
-        Agent.update(request_phases, &(&1 ++ [phase]))
-
-        assert payload["stream"] == false
-        assert payload["models"] == ["openai/gpt-oss-120b"]
-        assert payload["provider"]["require_parameters"] == true
-        refute Map.has_key?(payload["provider"], "max_price")
-
-        case phase do
-          "assistant_turn_plan" ->
-            assert payload["response_format"]["type"] == "json_schema"
-            refute Map.has_key?(payload, "tools")
-
-            json(conn, 200, %{
-              "id" => "gen_widget_live_planner",
-              "model" => "openai/gpt-oss-120b",
-              "choices" => [
-                %{
-                  "finish_reason" => "stop",
-                  "message" => %{
-                    "role" => "assistant",
-                    "content" => planner_needs_evidence_content("producto para correr")
-                  }
-                }
-              ],
-              "usage" => %{
-                "prompt_tokens" => 42,
-                "completion_tokens" => 16,
-                "total_tokens" => 58
-              }
-            })
-
-          "native_tool" ->
-            assert is_list(payload["tools"])
-            assert payload["tool_choice"] == "auto"
-            refute Map.has_key?(payload, "response_format")
-
-            json(conn, 200, %{
-              "id" => "gen_widget_live_tool",
-              "model" => "openai/gpt-oss-120b",
-              "choices" => [
-                %{
-                  "finish_reason" => "tool_calls",
-                  "message" => %{
-                    "role" => "assistant",
-                    "content" => "",
-                    "tool_calls" => [
-                      %{
-                        "id" => "call_widget_search_catalog",
-                        "type" => "function",
-                        "function" => %{
-                          "name" => "search_catalog",
-                          "arguments" => Jason.encode!(%{"query" => "producto para correr"})
-                        }
-                      }
-                    ]
-                  }
-                }
-              ],
-              "usage" => %{"prompt_tokens" => 50, "completion_tokens" => 12, "total_tokens" => 62}
-            })
-
-          "assistant_turn_plan_after_tools" ->
-            assert payload["response_format"]["type"] == "json_schema"
-            refute Map.has_key?(payload, "tools")
-
-            json(conn, 200, %{
-              "id" => "gen_widget_live_evidence_review",
-              "model" => "openai/gpt-oss-120b",
-              "choices" => [
-                %{
-                  "finish_reason" => "stop",
-                  "message" => %{
-                    "role" => "assistant",
-                    "content" => planner_final_answer_content("producto para correr")
-                  }
-                }
-              ],
-              "usage" => %{"prompt_tokens" => 54, "completion_tokens" => 10, "total_tokens" => 64}
-            })
-
-          "assistant_answer" ->
-            assert payload["response_format"]["type"] == "json_schema"
-            refute Map.has_key?(payload, "tools")
-
-            json(conn, 200, %{
-              "id" => "gen_widget_live_answer",
-              "model" => "openai/gpt-oss-120b",
-              "choices" => [
-                %{
-                  "finish_reason" => "stop",
-                  "message" => %{
-                    "role" => "assistant",
-                    "content" =>
-                      Jason.encode!(%{
-                        "answer_text" => "Respuesta QA con modelo catalogado.",
-                        "card_mode" => "none",
-                        "selected_products" => []
-                      })
-                  }
-                }
-              ],
-              "usage" => %{"prompt_tokens" => 64, "completion_tokens" => 8, "total_tokens" => 72}
-            })
-
-          _other ->
-            flunk("unexpected OpenRouter response format #{inspect(phase)}")
-        end
-      end)
-
-      conn =
-        conn
-        |> widget_headers(raw_token, origin)
-        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
-          tenant_public_id: tenant.public_id,
-          message: "Recomiendame un producto para correr"
-        })
-
-      assert %{"assistant_response" => assistant_json} = json_response(conn, 201)
-
-      assert assistant_json["content_redacted"] == "Respuesta QA con modelo catalogado."
-
-      assert assistant_json["metadata"]["provider"] == "openrouter"
-      assert assistant_json["metadata"]["model"] == "openai/gpt-oss-120b"
-      assert assistant_json["metadata"]["estimated_cost_micros"] > 0
-      refute inspect(assistant_json) =~ raw_token
-
-      assert Agent.get(request_phases, & &1) == [
-               "assistant_turn_plan",
-               "native_tool",
-               "assistant_turn_plan_after_tools",
-               "assistant_answer"
-             ]
-
-      assert [_user_message, stored_assistant] = Chat.list_recent_messages(scope, session)
-      assert stored_assistant.metadata["provider"] == "openrouter"
-      assert stored_assistant.metadata["model"] == "openai/gpt-oss-120b"
-    end
-
-    test "returns provider rate-limit retry metadata without exposing provider secrets", %{
-      conn: conn
-    } do
-      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
-      bypass = Bypass.open()
-
-      on_exit(fn ->
-        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
-      end)
-
-      configure_openrouter_test_endpoint(original_config, bypass)
-
-      %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
-      session = chat_session_fixture(scope, origin: origin)
-
-      widget_settings_fixture(scope,
-        llm_mode: "live_openrouter",
-        live_llm_routes: ["openrouter/openai/gpt-oss-120b"],
-        live_llm_daily_attempt_limit: 10
-      )
-
-      Bypass.expect_once(bypass, "POST", "/chat/completions", fn conn ->
-        conn
-        |> Plug.Conn.put_resp_header("retry-after", "6")
-        |> json(429, %{"error" => %{"message" => "Rate limited for Bearer sk-secret-value"}})
-      end)
-
-      conn =
-        conn
-        |> widget_headers(raw_token, origin)
-        |> post("/api/v1/widget/sessions/#{session.public_id}/messages", %{
-          tenant_public_id: tenant.public_id,
-          message: "Necesito una recomendacion de productos"
-        })
-
-      assert %{
-               "error" => %{
-                 "code" => "assistant_rate_limited",
-                 "retry_after_ms" => 6_000,
-                 "retry" => %{"after_ms" => 6_000}
-               }
-             } = json_response(conn, 429)
-
-      refute inspect(json_response(conn, 429)) =~ "sk-secret-value"
-      refute inspect(json_response(conn, 429)) =~ raw_token
-
-      assert [attempt] = AgenticAssistantPlatformVe.LLM.Attempts.list_for_session(scope, session)
-      assert attempt.error_type == "rate_limited"
-      assert attempt.metadata["provider_retry"]["retry_after_ms"] == 6_000
-      assert attempt.metadata["provider_retry"]["cooldown_ms"] == 6_000
     end
 
     test "rejects missing messages with a safe error", %{conn: conn} do
@@ -746,30 +464,11 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
     test "returns a safe assistant unavailable error when provider configuration fails", %{
       conn: conn
     } do
-      original_config = Application.get_env(:agentic_assistant_platform_ve, :llm)
-
-      on_exit(fn ->
-        Application.put_env(:agentic_assistant_platform_ve, :llm, original_config)
-      end)
-
-      openrouter_config =
-        original_config
-        |> Keyword.get(:openrouter, [])
-        |> Keyword.put(:api_key, nil)
-
-      Application.put_env(
-        :agentic_assistant_platform_ve,
-        :llm,
-        Keyword.put(original_config, :openrouter, openrouter_config)
-      )
-
       %{tenant: tenant, scope: scope, origin: origin, raw_token: raw_token} = widget_setup()
       session = chat_session_fixture(scope, origin: origin)
 
-      widget_settings_fixture(scope,
-        llm_mode: "live_openrouter",
-        live_llm_routes: ["openrouter/openai/gpt-oss-20b"],
-        live_llm_daily_attempt_limit: 3
+      AgenticAssistantPlatformVe.AgentRuntime.MemoryFixtures.configure(:agent_runtime,
+        enabled: false
       )
 
       conn =
@@ -782,7 +481,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
 
       assert %{"error" => %{"code" => "assistant_unavailable"}} = json_response(conn, 503)
       refute inspect(json_response(conn, 503)) =~ raw_token
-      assert Enum.map(Chat.list_recent_messages(scope, session), & &1.role) == ["user"]
+      refute Enum.any?(Chat.list_recent_messages(scope, session), &(&1.role == "assistant"))
     end
   end
 
@@ -892,7 +591,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
               content: assistant_message.content_redacted,
               provider: "test",
               model: "test",
-              usage: %AgenticAssistantPlatformVe.LLM.Usage{}
+              usage: %AgenticAssistantPlatformVe.AgentRuntime.Inference.Usage{}
             },
             %{"assistant_message" => assistant_message, "grounding" => %{}}
           )
@@ -967,7 +666,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
               content: assistant_message.content_redacted,
               provider: "test",
               model: "test",
-              usage: %AgenticAssistantPlatformVe.LLM.Usage{}
+              usage: %AgenticAssistantPlatformVe.AgentRuntime.Inference.Usage{}
             },
             %{"assistant_message" => assistant_message, "grounding" => %{}}
           )
@@ -1006,11 +705,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
                  client_turn_id: "widget_turn_stream_123"
                )
 
-      assert :ok =
-               perform_job(AgenticAssistantPlatformVe.Chat.Workers.TurnWorker, %{
-                 "tenant_id" => scope.tenant_id,
-                 "chat_turn_id" => turn.id
-               })
+      assert {:ok, _} = Chat.run_widget_turn(scope, turn)
 
       conn =
         conn
@@ -1068,7 +763,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
 
       assert turn_id == running_turn.public_id
 
-      assert_receive {:chat_turn_event, ^turn_id, %StreamEvent{type: :cancelling}}, 200
+      assert_receive {:chat_turn_event, ^turn_id, _, %StreamEvent{type: :cancelling}}, 200
 
       assert updated_turn = Chat.get_turn(scope, running_turn.id)
       assert updated_turn.status == "running"
@@ -1237,7 +932,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
   defp widget_setup(opts \\ []) do
     tenant = tenant_fixture(Keyword.get(opts, :tenant_attrs, %{}))
     scope = Tenants.scope_for_tenant(tenant)
-    enable_assignment_runtime!(scope)
+    AgenticAssistantPlatformVe.AgentRuntime.WidgetFixtures.start_worker(scope)
     origin = Keyword.get(opts, :origin, unique_origin())
     origin_fixture(scope, origin: origin)
     %{api_key: api_key, raw_token: raw_token} = widget_key_fixture(scope)
@@ -1262,71 +957,5 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.WidgetControllerTest do
     |> put_req_header("authorization", "Bearer #{raw_token}")
     |> put_req_header("origin", "http://www.example.com")
     |> put_req_header("x-widget-parent-origin", parent_origin)
-  end
-
-  defp configure_openrouter_test_endpoint(original_config, bypass) do
-    openrouter_config =
-      original_config
-      |> Keyword.get(:openrouter, [])
-      |> Keyword.merge(
-        api_key: "sk-test",
-        base_url: "http://localhost:#{bypass.port}",
-        models: [
-          "openai/gpt-5.4-nano",
-          "openai/gpt-oss-120b",
-          "openai/gpt-oss-20b",
-          "google/gemma-4-26b-a4b-it"
-        ],
-        optional_models: []
-      )
-
-    Application.put_env(
-      :agentic_assistant_platform_ve,
-      :llm,
-      Keyword.put(original_config, :openrouter, openrouter_config)
-    )
-  end
-
-  defp json(conn, status, payload) do
-    conn
-    |> Plug.Conn.put_resp_content_type("application/json")
-    |> Plug.Conn.resp(status, Jason.encode!(payload))
-  end
-
-  defp planner_needs_evidence_content(normalized_query) do
-    Jason.encode!(%{
-      "turn_action" => "tool_assessment",
-      "catalog_intent" => "product_recommendation",
-      "normalized_query" => normalized_query,
-      "answer_text" => "",
-      "memory_patch" => %{}
-    })
-  end
-
-  defp planner_final_answer_content(normalized_query) do
-    Jason.encode!(%{
-      "turn_action" => "final_answer",
-      "catalog_intent" => "product_recommendation",
-      "normalized_query" => normalized_query,
-      "answer_text" => "",
-      "memory_patch" => %{}
-    })
-  end
-
-  defp widget_openrouter_phase(%{"tools" => tools}, _prior_phases) when is_list(tools),
-    do: "native_tool"
-
-  defp widget_openrouter_phase(payload, prior_phases) do
-    case get_in(payload, ["response_format", "json_schema", "name"]) do
-      "assistant_turn_plan" ->
-        if "native_tool" in prior_phases do
-          "assistant_turn_plan_after_tools"
-        else
-          "assistant_turn_plan"
-        end
-
-      phase ->
-        phase
-    end
   end
 end

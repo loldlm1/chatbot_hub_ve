@@ -7,6 +7,56 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.OrganizationWidgetControllerTest 
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Tenants
 
+  defmodule NativeCatalogClient do
+    def stream(_, context, opts) do
+      alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{Router, Settlement}
+      permit = Keyword.fetch!(opts, :dispatch_permit)
+      {:ok, _} = Router.start(permit, Keyword.fetch!(opts, :lease), "SYNTHETIC-ORG-REQUEST")
+
+      events =
+        case Enum.find(context.messages, &(&1.role == :tool)) do
+          nil ->
+            [
+              ReqLLM.StreamEvent.new(:tool_call, %{
+                id: "org-catalog",
+                name: "catalog_search",
+                arguments: %{"query" => "zapatos rojos"}
+              })
+            ]
+
+          tool ->
+            %{"products" => products} =
+              tool.content |> Enum.map_join(&(&1.text || "")) |> Jason.decode!()
+
+            references = Enum.map(products, &Map.fetch!(&1, "reference"))
+
+            text =
+              Jason.encode!(%{
+                answer_text: "Zapatos rojos disponibles para revisar.",
+                card_mode: "related",
+                selected_citation_keys: references
+              })
+
+            [ReqLLM.StreamEvent.new(:text_delta, text)]
+        end
+
+      events =
+        events ++
+          [
+            ReqLLM.StreamEvent.new(:finish, %{finish_reason: :stop}, %{
+              provider_meta: %{"status" => "completed"}
+            })
+          ]
+
+      {:ok, events, fn outcome -> Settlement.close(permit, outcome) end}
+    end
+  end
+
+  defmodule NativeExecutor do
+    def run(lease),
+      do: AgenticAssistantPlatformVe.AgentRuntime.Runner.run(lease, client: NativeCatalogClient)
+  end
+
   describe "organization widget CORS" do
     test "allows configured organization origins for preflight requests", %{conn: conn} do
       %{organization: organization, origin: origin} = organization_widget_setup()
@@ -149,6 +199,21 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.OrganizationWidgetControllerTest 
         member_tenant: member_tenant,
         outside_tenant: outside_tenant
       } = organization_widget_setup()
+
+      Mox.set_mox_global()
+
+      Mox.stub(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :live_facts, fn _, _, _ ->
+        {:error, :synthetic_live_unavailable}
+      end)
+
+      AgenticAssistantPlatformVe.AgentRuntime.MemoryFixtures.configure(:agent_runtime,
+        enabled: true,
+        executor: NativeExecutor
+      )
+
+      AgenticAssistantPlatformVe.AgentRuntime.WidgetFixtures.start_owned_worker(
+        {:organization, organization.id}
+      )
 
       created_conn =
         conn

@@ -117,8 +117,10 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorkerTest d
     assert [^durable_observation] =
              AgentMemory.list_observations(context.scope, context.memory_session)
 
-    assert [^other_expired_event] =
-             AgentMemory.list_events(other_context.scope, other_context.memory_session)
+    assert Repo.get!(AgenticAssistantPlatformVe.AgentMemory.Event, other_expired_event.id) ==
+             other_expired_event
+
+    assert [] = AgentMemory.list_events(other_context.scope, other_context.memory_session)
 
     assert :ok =
              PruneMemoryWorker.perform(%Oban.Job{

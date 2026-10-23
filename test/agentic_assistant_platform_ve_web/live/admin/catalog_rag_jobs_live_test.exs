@@ -129,7 +129,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.CatalogRagJobsLiveTest do
       |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-operations")
 
     assert html =~ "LLM operations"
-    assert html =~ "No LLM analytics yet"
+    assert html =~ "Actual provider sends"
     refute html =~ "private customer message"
   end
 
@@ -158,7 +158,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.CatalogRagJobsLiveTest do
       |> log_in_operator(operator)
       |> live(~p"/admin/tenants/#{scope.tenant_id}/llm-operations")
 
-    assert html =~ "No LLM analytics yet"
+    assert html =~ "Actual provider sends"
     refute html =~ "catalog.product_updated"
     refute html =~ "prod_123"
     refute html =~ raw_token

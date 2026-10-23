@@ -1,49 +1,76 @@
 defmodule AgenticAssistantPlatformVe.Chat.TurnEvents do
   alias AgenticAssistantPlatformVe.Chat.Turn
   alias AgenticAssistantPlatformVe.Chat.ToolActivity
-  alias AgenticAssistantPlatformVe.LLM.Error
-  alias AgenticAssistantPlatformVe.LLM.StreamEvent
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error
+  alias AgenticAssistantPlatformVe.Chat.StreamEvent
   alias AgenticAssistantPlatformVe.Repo
 
   @pubsub AgenticAssistantPlatformVe.PubSub
   @stream_timeout 120_000
+  @terminal_poll_ms 500
 
   def subscribe(%Turn{} = turn), do: Phoenix.PubSub.subscribe(@pubsub, topic(turn))
 
   def broadcast(%Turn{} = turn, %StreamEvent{} = event) do
-    Phoenix.PubSub.broadcast(@pubsub, topic(turn), {:chat_turn_event, turn.public_id, event})
-  end
-
-  def stream(%Turn{} = turn, initial_events_fun \\ nil) do
-    Stream.resource(
-      fn ->
-        :ok = subscribe(turn)
-        turn = current_turn(turn)
-        initial_events = build_initial_events(turn, initial_events_fun)
-        {initial_events, terminal?(turn)}
-      end,
-      fn
-        {[], true} ->
-          {:halt, nil}
-
-        {[event | rest], terminal?} ->
-          {[event], {rest, terminal? or terminal_event?(event)}}
-
-        {[], false} ->
-          receive do
-            {:chat_turn_event, _public_id, %StreamEvent{} = event} ->
-              {[event], {[], terminal_event?(event)}}
-          after
-            @stream_timeout ->
-              event = StreamEvent.failed(Error.timeout("Chat turn stream timed out"))
-              {[event], {[], true}}
-          end
-      end,
-      fn _state -> :ok end
+    Phoenix.PubSub.broadcast(
+      @pubsub,
+      topic(turn),
+      {:chat_turn_event, turn.public_id, turn.retry_count, event}
     )
   end
 
-  def initial_events(%Turn{status: "completed"}), do: []
+  def stream(%Turn{} = turn, initial_events_fun \\ nil) do
+    public_id = turn.public_id
+    generation = turn.retry_count
+
+    Stream.resource(
+      fn ->
+        :ok = subscribe(turn)
+        current = current_turn(turn)
+        {events, terminal?} = initial_state(current, initial_events_fun)
+        {events, terminal?, System.monotonic_time(:millisecond) + @stream_timeout}
+      end,
+      fn
+        {[], true, _deadline} ->
+          {:halt, nil}
+
+        {[event | rest], terminal?, deadline} ->
+          {[event], {rest, terminal? or terminal_event?(event), deadline}}
+
+        {[], false, deadline} ->
+          remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+
+          receive do
+            {:chat_turn_event, ^public_id, ^generation, %StreamEvent{} = event} ->
+              if current_turn(turn),
+                do: {[event], {[], terminal_event?(event), deadline}},
+                else: {[unavailable_event()], {[], true, deadline}}
+          after
+            min(@terminal_poll_ms, remaining) ->
+              case current_turn(turn) do
+                %Turn{} = current ->
+                  cond do
+                    terminal?(current) ->
+                      {terminal_events(current), {[], true, deadline}}
+
+                    remaining == 0 ->
+                      {[StreamEvent.failed(Error.timeout("Chat turn stream timed out"))],
+                       {[], true, deadline}}
+
+                    true ->
+                      {[], {[], false, deadline}}
+                  end
+
+                nil ->
+                  {[unavailable_event()], {[], true, deadline}}
+              end
+          end
+      end,
+      fn _state -> Phoenix.PubSub.unsubscribe(@pubsub, topic(turn)) end
+    )
+  end
+
+  def initial_events(%Turn{status: "completed"} = turn), do: terminal_events(turn)
 
   def initial_events(%Turn{status: "cancelled"} = turn), do: [cancelled_event(turn)]
 
@@ -99,10 +126,42 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnEvents do
   defp build_initial_events(%Turn{} = turn, _fun), do: initial_events(turn)
 
   defp current_turn(%Turn{} = turn) do
-    turn
-    |> Repo.reload!()
-    |> Repo.preload([:session, :user_message, :assistant_message])
+    query =
+      AgenticAssistantPlatformVe.AgentRuntime.Scope.owned_query(
+        Turn,
+        AgenticAssistantPlatformVe.AgentRuntime.Scope.of(turn)
+      )
+
+    case Repo.get_by(query,
+           id: turn.id,
+           public_id: turn.public_id,
+           chat_session_id: turn.chat_session_id,
+           retry_count: turn.retry_count
+         ) do
+      %Turn{} = current ->
+        current = Repo.preload(current, [:session, :user_message, :assistant_message])
+
+        if current.assistant_id == turn.assistant_id and
+             AgenticAssistantPlatformVe.Chat.Session.active?(current.session),
+           do: current
+
+      nil ->
+        nil
+    end
   end
+
+  defp initial_state(nil, _fun), do: {[unavailable_event()], true}
+  defp initial_state(turn, fun), do: {build_initial_events(turn, fun), terminal?(turn)}
+
+  defp terminal_events(%Turn{status: "completed", assistant_message: message} = turn)
+       when not is_nil(message),
+       do: [AgenticAssistantPlatformVe.AgentRuntime.ChatEventAdapter.completed_event(turn)]
+
+  defp terminal_events(%Turn{status: "completed"}), do: [unavailable_event()]
+  defp terminal_events(turn), do: initial_events(turn)
+
+  defp unavailable_event,
+    do: StreamEvent.failed(Error.new(:provider_unavailable, "Assistant unavailable"))
 
   defp topic(%Turn{} = turn), do: "chat_turn:#{turn.public_id}"
   defp terminal?(%Turn{status: status}), do: status in ["completed", "failed", "cancelled"]

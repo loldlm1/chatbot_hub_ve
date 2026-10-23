@@ -2,8 +2,8 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
   alias AgenticAssistantPlatformVe.Catalog
   alias AgenticAssistantPlatformVe.Chat.AnswerClaims
   alias AgenticAssistantPlatformVe.Chat.MoneyAmount
-  alias AgenticAssistantPlatformVe.LLM.Error
-  alias AgenticAssistantPlatformVe.LLM.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
   alias AgenticAssistantPlatformVe.RAG.Citation
   alias AgenticAssistantPlatformVe.RAG.Context, as: RAGContext
   alias AgenticAssistantPlatformVe.RAG.ProductResult
@@ -365,6 +365,12 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
          "invalid_selected_products"
        )}
     end
+  end
+
+  defp selected_citations(%RAGContext{} = context, %{selected_citation_keys: keys})
+       when is_list(keys) and keys != [] do
+    citations_by_key = Map.new(context.citations, &{&1.key, &1})
+    keys |> Enum.map(&Map.get(citations_by_key, &1)) |> Enum.filter(&match?(%Citation{}, &1))
   end
 
   defp selected_citations(%RAGContext{} = context, %{selected_products: products})
@@ -792,7 +798,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
   defp uniq_citations(citations) do
     citations
     |> Enum.reduce({[], MapSet.new()}, fn %Citation{} = citation, {kept, seen} ->
-      key = citation.external_id || citation.sku || citation.key
+      key = citation.key
 
       if MapSet.member?(seen, key) do
         {kept, seen}

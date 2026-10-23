@@ -3,11 +3,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
   Promotes validated AgentMemory candidates and quarantines rejected candidates.
   """
 
-  import Ecto.Query
-
   alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryValidationContract
-  alias AgenticAssistantPlatformVe.AgentMemory.Event
   alias AgenticAssistantPlatformVe.AgentMemory.PeerCard
   alias AgenticAssistantPlatformVe.AgentMemory.Prompts.MemoryValidator
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt
@@ -16,14 +13,13 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentMemory.Telemetry, as: MemoryTelemetry
   alias AgenticAssistantPlatformVe.AgentMemory.Validator
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.Usage
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Usage
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
-  @default_provider :fake
-  @default_model "fake:test"
+  alias AgenticAssistantPlatformVe.AgentRuntime.{Admission, Lease, MemoryExecution}
 
   def accept_derivation_attempt(
         %Scope{} = scope,
@@ -31,7 +27,12 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
         %ReasoningAttempt{} = derivation_attempt,
         opts \\ []
       ) do
-    with :ok <- ensure_derivation_attempt(scope, memory_session, derivation_attempt),
+    with %Lease{} = lease <- opts[:lease],
+         {:ok, current} <- MemoryExecution.context(lease),
+         true <-
+           derivation_attempt.agent_run_id == current.run.id and
+             current.cycle.derivation_attempt_id == derivation_attempt.id,
+         :ok <- ensure_derivation_attempt(scope, memory_session, derivation_attempt),
          {:ok, deterministic} <-
            Validator.validate_output(scope, memory_session, derivation_attempt.sanitized_output),
          {:ok, validation_input} <-
@@ -51,9 +52,13 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
              validation_attempt,
              validation_input,
              validation_output,
-             response
+             response,
+             opts
            ) do
       {:ok, result}
+    else
+      {:error, _} = error -> error
+      _ -> {:error, LLMError.new(:provider_unavailable, "Memory execution unavailable")}
     end
   end
 
@@ -63,10 +68,15 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
          %{accepted: candidates, rejected: rejected},
          opts
        ) do
-    events = events_for_candidates(scope, memory_session, candidates)
-
-    with {:ok, request} <-
-           maybe_build_request(scope, memory_session, candidates, events, opts) do
+    with {:ok, current} <-
+           Admission.with_lease(opts[:lease], fn run, now ->
+             current = MemoryExecution.authorize!(run, now)
+             MemoryExecution.candidate_sources!(current, candidates)
+             current
+           end),
+         event_ids <- MemoryValidator.source_event_ids(candidates),
+         events <- Enum.filter(current.events, &(&1.id in event_ids)),
+         {:ok, request} <- maybe_build_request(scope, memory_session, candidates, events, opts) do
       {:ok,
        %{
          candidates: candidates,
@@ -83,10 +93,26 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
     MemoryValidator.build_request(scope, memory_session, candidates, events, opts)
   end
 
-  defp create_validation_attempt(scope, memory_session, derivation_attempt, validation_input) do
-    ReasoningAttempts.create_started(
+  defp create_validation_attempt(
+         scope,
+         memory_session,
+         derivation_attempt,
+         validation_input,
+         opts
+       ) do
+    request = %AgenticAssistantPlatformVe.AgentRuntime.Inference.Request{
+      tenant_scope: scope,
+      session_public_id: memory_session.session_key,
+      messages: [],
+      metadata: %{},
+      max_output_tokens: 900
+    }
+
+    MemoryExecution.start_phase(
+      opts[:lease],
       scope,
       memory_session,
+      request,
       validation_attempt_attrs(derivation_attempt, validation_input)
     )
   end
@@ -119,7 +145,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
          memory_session,
          derivation_attempt,
          %{candidates: []} = input,
-         _opts
+         opts
        ) do
     output = %{
       "schema_name" => MemoryValidationContract.schema_name(),
@@ -137,7 +163,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
       })
 
     with {:ok, validation_attempt} <-
-           create_validation_attempt(scope, memory_session, derivation_attempt, input) do
+           create_validation_attempt(scope, memory_session, derivation_attempt, input, opts) do
       {:ok, validation_attempt, output, response}
     end
   end
@@ -194,7 +220,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
          validation_attempt,
          validation_input,
          validation_output,
-         response
+         response,
+         opts
        ) do
     decisions_by_ref = decisions_by_ref(validation_output)
 
@@ -213,7 +240,17 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
       validation_audit_output(validation_output, supported_candidates, rejected_candidates)
 
     result =
-      Repo.transaction(fn ->
+      Admission.with_lease(opts[:lease], fn run, now ->
+        current = MemoryExecution.authorize!(run, now)
+
+        unless current.cycle.phase == "memory_validation" and
+                 current.cycle.validation_attempt_id == validation_attempt.id and
+                 validation_attempt.agent_run_id == run.id,
+               do: Repo.rollback(:memory_binding_unavailable)
+
+        MemoryExecution.candidate_sources!(current, validation_input.candidates)
+        validate_decision_sources!(current, validation_input.candidates, validation_output)
+
         with {:ok, promoted} <-
                promote_candidates(scope, memory_session, validation_attempt, supported_candidates),
              {:ok, updated_attempt} <-
@@ -227,6 +264,24 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
                    "quarantined_candidate_count" => length(rejected_candidates)
                  }
                ) do
+          MemoryExecution.finish_cycle!(current, updated_attempt)
+
+          case AgenticAssistantPlatformVe.AgentMemory.Summarizer.maybe_enqueue(
+                 scope,
+                 memory_session
+               ) do
+            {:error, reason} -> Repo.rollback(reason)
+            _ -> :ok
+          end
+
+          case AgenticAssistantPlatformVe.AgentMemory.Workers.DreamWorker.enqueue(
+                 scope.tenant_id,
+                 memory_session.id
+               ) do
+            {:error, reason} -> Repo.rollback(reason)
+            _ -> :ok
+          end
+
           %{
             validation_attempt: updated_attempt,
             accepted: promoted,
@@ -254,6 +309,30 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
         error -> error
       end
     end
+  end
+
+  defp validate_decision_sources!(current, candidates, output) do
+    by_ref = Map.new(candidates, &{&1["candidate_ref"], &1})
+    decisions = output["decisions"] || []
+    refs = Enum.map(decisions, & &1["candidate_ref"])
+
+    unless length(refs) == length(Enum.uniq(refs)),
+      do: Repo.rollback(:invalid_validation_provenance)
+
+    Enum.each(decisions, fn decision ->
+      candidate =
+        by_ref[decision["candidate_ref"]] || Repo.rollback(:invalid_validation_provenance)
+
+      if decision["status"] == "supported" do
+        unless Enum.sort(decision["source_event_ids"]) == Enum.sort(candidate["source_event_ids"]) and
+                 Enum.sort(decision["source_message_ids"]) ==
+                   Enum.sort(candidate["source_message_ids"]) and
+                 decision["risk_category"] == candidate["risk_category"],
+               do: Repo.rollback(:invalid_validation_provenance)
+
+        MemoryExecution.candidate_sources!(current, [decision])
+      end
+    end)
   end
 
   defp promote_candidate(
@@ -430,21 +509,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
     |> min(PeerCard.max_items_per_type())
   end
 
-  defp events_for_candidates(_scope, _memory_session, []), do: []
-
-  defp events_for_candidates(scope, memory_session, candidates) do
-    event_ids =
-      candidates
-      |> MemoryValidator.source_event_ids()
-
-    Event
-    |> where([event], event.tenant_id == ^scope.tenant_id)
-    |> where([event], event.agent_memory_session_id == ^memory_session.id)
-    |> where([event], event.id in ^event_ids)
-    |> order_by([event], asc: event.inserted_at, asc: event.id)
-    |> Repo.all()
-  end
-
   defp validation_input_hash(%{
          request: nil,
          candidates: candidates,
@@ -503,38 +567,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
     end
   end
 
-  defp llm_opts(opts) do
-    base_opts = [
-      provider: Keyword.get(opts, :provider, config_value(:provider, @default_provider)),
-      model: Keyword.get(opts, :model, config_value(:model, @default_model)),
-      skip_model_catalog_validation: Keyword.get(opts, :skip_model_catalog_validation, true),
-      structured_outputs: true,
-      response_format: MemoryValidationContract.response_format()
-    ]
-
-    base_opts
-    |> maybe_put_opt(:provider_module, Keyword.get(opts, :provider_module))
-    |> maybe_put_opt(:route_id, Keyword.get(opts, :route_id))
-    |> maybe_put_opt(:route_ids, Keyword.get(opts, :route_ids, config_value(:route_ids, [])))
-    |> maybe_put_opt(:models, Keyword.get(opts, :models))
-    |> maybe_put_opt(:provider_policy, Keyword.get(opts, :provider_policy))
-    |> maybe_put_opt(:reasoning_policy, Keyword.get(opts, :reasoning_policy))
-    |> maybe_put_opt(:reasoning, Keyword.get(opts, :reasoning))
-    |> maybe_put_opt(
-      :openrouter_provider_strategy,
-      Keyword.get(opts, :openrouter_provider_strategy)
-    )
-    |> maybe_put_opt(:timeout, Keyword.get(opts, :timeout))
-    |> maybe_put_opt(:max_attempts, Keyword.get(opts, :max_attempts))
-    |> maybe_put_opt(:llm_response_retry_budget, Keyword.get(opts, :llm_response_retry_budget))
-  end
-
-  defp config_value(key, default) do
-    :agentic_assistant_platform_ve
-    |> Application.get_env(:agent_memory, [])
-    |> Keyword.get(:validation, [])
-    |> Keyword.get(key, default)
-  end
+  defp llm_opts(opts), do: Keyword.take(opts, [:lease, :client])
 
   defp emit_validation_outcome(scope, {:ok, result}, validation_input) do
     attempt = result.validation_attempt
@@ -620,8 +653,4 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Acceptance do
       peer_card_count: Enum.count(promoted, &(&1.type == :peer_card))
     }
   end
-
-  defp maybe_put_opt(opts, _key, nil), do: opts
-  defp maybe_put_opt(opts, _key, []), do: opts
-  defp maybe_put_opt(opts, key, value), do: Keyword.put(opts, key, value)
 end

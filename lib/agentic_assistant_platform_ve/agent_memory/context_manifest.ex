@@ -7,7 +7,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextManifest do
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.Chat.Session, as: ChatSession
-  alias AgenticAssistantPlatformVe.LLM.Attempt, as: LLMAttempt
   alias AgenticAssistantPlatformVe.Tenants.Tenant
 
   @manifest_types ~w(planner tool_orchestrator final_answer memory_derivation summary)
@@ -28,7 +27,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextManifest do
     belongs_to :tenant, Tenant
     belongs_to :memory_session, MemorySession, foreign_key: :agent_memory_session_id
     belongs_to :chat_session, ChatSession
-    belongs_to :llm_attempt, LLMAttempt
     belongs_to :reasoning_attempt, ReasoningAttempt
 
     timestamps(type: :utc_datetime)
@@ -42,7 +40,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextManifest do
       :tenant_id,
       :agent_memory_session_id,
       :chat_session_id,
-      :llm_attempt_id,
       :reasoning_attempt_id,
       :manifest_type,
       :context_hash,
@@ -75,7 +72,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextManifest do
     |> foreign_key_constraint(:tenant_id)
     |> foreign_key_constraint(:agent_memory_session_id)
     |> foreign_key_constraint(:chat_session_id)
-    |> foreign_key_constraint(:llm_attempt_id)
     |> foreign_key_constraint(:reasoning_attempt_id)
     |> check_constraint(:manifest_type, name: :am_context_manifests_type_check)
     |> check_constraint(:input_token_estimate, name: :am_context_manifests_tokens_check)

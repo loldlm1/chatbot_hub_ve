@@ -44,7 +44,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryValidationContr
     %{
       "type" => "json_schema",
       "json_schema" => %{
-        "name" => @schema_name,
+        "name" => "agent_memory_validation_v1",
         "strict" => true,
         "schema" => schema()
       }

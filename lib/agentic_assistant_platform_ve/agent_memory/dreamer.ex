@@ -14,8 +14,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Dreamer do
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentMemory.Telemetry, as: MemoryTelemetry
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.Usage
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Usage
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
@@ -64,6 +64,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Dreamer do
 
   defp persist_consolidation(scope, memory_session, attempt, observations) do
     Repo.transaction(fn ->
+      AgentMemory.SourceEligibility.lock!(scope, memory_session, observations)
+
       with {:ok, peers} <- memory_peers(scope, memory_session),
            {:ok, conclusions} <-
              promote_conclusions(scope, memory_session, attempt, observations),
@@ -203,6 +205,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Dreamer do
     |> where([observation], observation.tenant_id == ^scope.tenant_id)
     |> where([observation], observation.agent_memory_session_id == ^memory_session.id)
     |> where([observation], observation.status == "accepted")
+    |> AgentMemory.SourceEligibility.eligible()
     |> order_by([observation], asc: observation.source_end_sequence, asc: observation.id)
     |> limit(^max_observations(opts))
     |> Repo.all()

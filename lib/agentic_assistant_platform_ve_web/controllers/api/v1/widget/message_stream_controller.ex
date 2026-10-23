@@ -4,9 +4,8 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Widget.MessageStreamController do
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.ToolActivity
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.StreamEvent
-  alias AgenticAssistantPlatformVe.Widget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.Chat.StreamEvent
   alias AgenticAssistantPlatformVeWeb.Api.V1.Widget.ErrorHelpers
   alias AgenticAssistantPlatformVeWeb.Plugs.WidgetRateLimit
 
@@ -16,13 +15,12 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Widget.MessageStreamController do
     content = params["message"] || params["content"]
     metadata = params["metadata"] || %{}
 
-    with {:ok, chat_response_attrs} <- Widget.chat_response_attrs(conn.assigns.tenant_scope),
-         {:ok, %{stream: stream}} <-
+    with {:ok, %{stream: stream}} <-
            Chat.respond_to_user_message_stream(
              conn.assigns.tenant_scope,
              session_id,
              content,
-             Keyword.merge([metadata: metadata], chat_response_attrs)
+             metadata: metadata
            ) do
       conn
       |> put_resp_header("cache-control", "no-cache")

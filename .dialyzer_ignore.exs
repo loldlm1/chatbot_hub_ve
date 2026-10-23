@@ -6,14 +6,6 @@
 # list_unused_filters: true fails stale entries: remove/review them when the
 # pinned toolchain or source changes. Never refresh this list from all findings.
 [
-  {"lib/agentic_assistant_platform_ve/agentic_workflows.ex", :call_without_opaque, {99, 13}},
-  {"lib/agentic_assistant_platform_ve/agentic_workflows.ex", :call_without_opaque, {893, 13}},
-  {"lib/agentic_assistant_platform_ve/agentic_workflows/assignment_revocation.ex",
-   :call_without_opaque, {31, 13}},
-  {"lib/agentic_assistant_platform_ve/agentic_workflows/runtime/compiler.ex",
-   :call_without_opaque, {608, 24}},
-  {"lib/agentic_assistant_platform_ve/agentic_workflows/runtime/compiler.ex", :call_with_opaque,
-   {609, 60}},
   {"lib/agentic_assistant_platform_ve/assistants.ex", :call_without_opaque, {240, 13}},
   {"lib/agentic_assistant_platform_ve/assistants.ex", :call_without_opaque, {287, 13}}
 ]

@@ -154,6 +154,14 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Validator do
     source_message_ids =
       candidate |> Map.get("source_message_ids", []) |> List.wrap() |> Enum.uniq()
 
+    cited_by_this_candidate =
+      Enum.flat_map(source_event_ids, fn id ->
+        case source_context.events_by_id[id] do
+          nil -> []
+          event -> event.source_message_ids
+        end
+      end)
+
     cond do
       source_event_ids == [] or source_message_ids == [] ->
         {:error, "missing_source_references"}
@@ -164,7 +172,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Validator do
       not Enum.all?(source_message_ids, &MapSet.member?(source_context.message_ids, &1)) ->
         {:error, "invalid_source_message"}
 
-      not Enum.all?(source_message_ids, &MapSet.member?(source_context.cited_message_ids, &1)) ->
+      not Enum.all?(source_message_ids, &(&1 in cited_by_this_candidate)) ->
         {:error, "source_message_not_cited_by_event"}
 
       true ->
@@ -205,6 +213,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Validator do
       Event
       |> where([event], event.tenant_id == ^scope.tenant_id)
       |> where([event], event.agent_memory_session_id == ^memory_session.id)
+      |> where([event], event.chat_session_id == ^memory_session.chat_session_id)
+      |> where([event], event.expires_at > ^DateTime.utc_now(:second))
       |> where([event], event.id in ^source_event_ids)
       |> Repo.all()
 
@@ -222,6 +232,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Validator do
       |> where([message], message.tenant_id == ^scope.tenant_id)
       |> where([message], message.chat_session_id == ^memory_session.chat_session_id)
       |> where([message], message.id in ^cited_message_id_list)
+      |> where([message], message.retention_until > ^DateTime.utc_now(:second))
       |> Repo.all()
 
     %{

@@ -23,6 +23,12 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatch do
     field :generation_id, :string, redact: true
     field :outcome, :string
     field :request_digest, :binary, redact: true
+    field :sent_at, :utc_datetime_usec
+    field :finished_at, :utc_datetime_usec
+    field :input_tokens, :integer
+    field :output_tokens, :integer
+    field :usage_source, :string, default: "missing"
+    field :latency_ms, :integer
     timestamps(type: :utc_datetime_usec)
   end
 end

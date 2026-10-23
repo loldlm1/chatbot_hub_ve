@@ -12,10 +12,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.DeriveMemoryWorker do
   @job_kind "agent_memory_derive_memory"
 
   alias AgenticAssistantPlatformVe.AgentMemory
-  alias AgenticAssistantPlatformVe.AgentMemory.Deriver
-  alias AgenticAssistantPlatformVe.AgentMemory.Summarizer
-  alias AgenticAssistantPlatformVe.AgentMemory.Workers.DreamWorker
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution
   alias AgenticAssistantPlatformVe.Tenants
 
   @impl Oban.Worker
@@ -31,7 +28,12 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.DeriveMemoryWorker do
         {:cancel, "AgentMemory session not found"}
 
       memory_session ->
-        derive(scope, memory_session)
+        case MemoryExecution.enqueue(scope, memory_session) do
+          {:ok, _run} -> :ok
+          {:skip, _reason} -> :ok
+          {:error, :conversation_busy} -> {:snooze, 1}
+          {:error, _} -> {:cancel, "Memory execution unavailable"}
+        end
     end
   end
 
@@ -53,53 +55,4 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.DeriveMemoryWorker do
     )
     |> Oban.insert()
   end
-
-  defp derive(scope, memory_session) do
-    case Deriver.derive(scope, memory_session) do
-      {:ok, derivation_attempt} ->
-        accept(scope, memory_session, derivation_attempt)
-
-      {:skip, _reason} ->
-        :ok
-
-      {:error, %LLMError{retryable: true} = error} ->
-        {:error, error.message}
-
-      {:error, %LLMError{} = error} ->
-        {:cancel, error.message}
-
-      {:error, reason} ->
-        {:error, inspect(reason)}
-    end
-  end
-
-  defp accept(scope, memory_session, derivation_attempt) do
-    case AgentMemory.accept_derivation_attempt(scope, memory_session, derivation_attempt) do
-      {:ok, _result} ->
-        enqueue_followup_jobs(scope, memory_session)
-
-      {:error, %LLMError{retryable: true} = error} ->
-        {:error, error.message}
-
-      {:error, %LLMError{} = error} ->
-        {:cancel, error.message}
-
-      {:error, reason} ->
-        {:error, inspect(reason)}
-    end
-  end
-
-  defp enqueue_followup_jobs(scope, memory_session) do
-    with {:ok, _summary_job_or_skip} <-
-           normalize_enqueue(Summarizer.maybe_enqueue(scope, memory_session)),
-         {:ok, _dream_job_or_skip} <- DreamWorker.enqueue(scope.tenant_id, memory_session.id) do
-      :ok
-    else
-      {:error, reason} -> {:error, inspect(reason)}
-    end
-  end
-
-  defp normalize_enqueue({:skip, reason}), do: {:ok, reason}
-  defp normalize_enqueue({:ok, _job_or_value} = result), do: result
-  defp normalize_enqueue({:error, reason}), do: {:error, reason}
 end

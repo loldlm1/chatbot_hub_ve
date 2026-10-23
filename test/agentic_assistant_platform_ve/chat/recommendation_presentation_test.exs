@@ -3,7 +3,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
 
   alias AgenticAssistantPlatformVe.Chat.RecommendationPresentation
   alias AgenticAssistantPlatformVe.Ecommerce.ConnectionSetting
-  alias AgenticAssistantPlatformVe.LLM.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
   alias AgenticAssistantPlatformVe.RAG.Context
   alias AgenticAssistantPlatformVe.RAG.ProductResult
   alias AgenticAssistantPlatformVe.RAG.Query

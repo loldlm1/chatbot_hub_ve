@@ -18,6 +18,131 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClientTest do
     def invoke(_, _, _), do: {:error, :not_executable_in_provider}
   end
 
+  defmodule FormatRenderer do
+    def stream(model, context, opts) do
+      {:ok, descriptor} = ReqLLM.model(ReqLLMClient.descriptor(model))
+
+      provider =
+        if model.provider == :openai,
+          do: ReqLLM.Providers.OpenAI,
+          else: ReqLLM.Providers.OpenRouter
+
+      options =
+        ReqLLMClient.options(model, opts)
+        |> Keyword.put(:on_finch_request, fn request ->
+          send(
+            opts[:test_owner],
+            {:renderer_body, model.provider, Jason.decode!(IO.iodata_to_binary(request.body))}
+          )
+
+          ReqLLMClient.guard_request(model, request, opts)
+        end)
+
+      {:ok, request, _, _} =
+        ReqLLM.Streaming.FinchClient.build_stream_request(
+          provider,
+          descriptor,
+          context,
+          options,
+          ReqLLM.Finch
+        )
+
+      send(opts[:test_owner], {:native_format_request, Jason.decode!(request.body)})
+
+      {:ok,
+       [
+         ReqLLM.StreamEvent.new(:text_delta, "{}"),
+         ReqLLM.StreamEvent.new(:finish, %{finish_reason: :stop}, %{
+           provider_meta: %{"status" => "completed"}
+         })
+       ], fn _ -> :ok end}
+    rescue
+      error ->
+        send(
+          opts[:test_owner],
+          {:renderer_error, model.provider, error.__struct__, Exception.message(error)}
+        )
+
+        {:error, :renderer_failed}
+    end
+  end
+
+  test "native model callbacks preserve the exact schema through both real renderers" do
+    format = %{
+      "type" => "json_schema",
+      "json_schema" => %{
+        "name" => "memory",
+        "strict" => true,
+        "schema" => %{
+          "type" => "object",
+          "properties" => %{},
+          "required" => [],
+          "additionalProperties" => false
+        }
+      }
+    }
+
+    formats = [
+      format,
+      AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryDerivationContract.response_format(),
+      AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryValidationContract.response_format()
+    ]
+
+    for format <- formats,
+        {provider, id, auth} <- [
+          {:openai, "fixture", {:oauth, "PRIVATE"}},
+          {:openai, "fixture", {:api_key, "PRIVATE"}},
+          {:openrouter, "openai/fixture", {:api_key, "PRIVATE"}}
+        ] do
+      {:ok, model} =
+        ChatModel.new(
+          provider: provider,
+          model: id,
+          auth: auth,
+          reasoning: "low",
+          client: FormatRenderer
+        )
+
+      result =
+        ChatModel.invoke(model, [BeamWeaver.Core.Message.user("safe")],
+          response_format: format,
+          test_owner: self()
+        )
+
+      case result do
+        {:ok, _} ->
+          :ok
+
+        _ ->
+          rendered =
+            receive do
+              {:renderer_error, p, class, message} -> {p, class, message}
+              {:renderer_body, p, body} -> {p, body}
+            after
+              0 -> :no_rendered_body
+            end
+
+          flunk("Synthetic schema renderer rejected: #{inspect(rendered)}")
+      end
+
+      assert_receive {:native_format_request, body}
+
+      if provider == :openai do
+        assert body["text"]["format"] == Map.put(format["json_schema"], "type", "json_schema")
+      else
+        assert body["response_format"] == format
+      end
+
+      changed =
+        if provider == :openai,
+          do: put_in(body, ["text", "format", "name"], "other"),
+          else: put_in(body, ["response_format", "json_schema", "name"], "other")
+
+      assert {:error, :invalid_exact_request} =
+               ChatModel.validate_exact(model, Jason.encode!(changed), response_format: format)
+    end
+  end
+
   test "every OpenRouter reasoning selector must match the exact selection" do
     {:ok, model} =
       ChatModel.new(

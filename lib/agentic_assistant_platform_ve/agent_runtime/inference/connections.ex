@@ -475,6 +475,23 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
     end
   end
 
+  @doc "Resolves only the current proven exact profile, independently of other profile selections."
+  def resolve(scope, provider, profile) when profile in ["storefront", "admin"] do
+    with {:ok, connection} <- resolve(scope, provider),
+         true <-
+           AgenticAssistantPlatformVe.AgentRuntime.Inference.ProfileProof.valid?(
+             connection,
+             profile
+           ) do
+      {:ok, connection}
+    else
+      false -> {:error, :provider_unverified}
+      error -> error
+    end
+  end
+
+  def resolve(_, _, _), do: {:error, :provider_unverified}
+
   defp owner_transaction(%OwnerSession{} = ref, scope, fun) do
     Repo.transaction(
       fn ->

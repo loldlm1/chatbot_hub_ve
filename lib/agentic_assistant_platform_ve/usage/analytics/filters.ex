@@ -8,34 +8,16 @@ defmodule AgenticAssistantPlatformVe.Usage.Analytics.Filters do
 
   @default_window_days 7
   @maximum_window_days 31
-  @outcomes ~w(succeeded failed retrying started)
-  @diagnoses ~w(
-    authorization_or_configuration
-    provider_rate_limit
-    provider_timeout
-    provider_transport
-    structured_contract
-    grounding_validation
-    capability_gap_routing
-    non_repairable_grounding
-    retry_economics_stop
-    final_answer_fallback_recovered
-    route_exhausted
-    tool_or_live_fact
-    memory_or_context
-    cancelled_or_superseded
-    workflow_step_failed
-    unknown
-  )
+  @outcomes ~w(completed quota timeout unavailable authentication permission ineligible cancelled incomplete)
 
   defstruct date_from: nil,
             date_to: nil,
             tenant_id: nil,
-            phase: nil,
+            profile: nil,
+            purpose: nil,
+            provider: nil,
             model: nil,
-            route: nil,
             outcome: nil,
-            diagnosis: nil,
             custom_window?: false,
             fixed_tenant?: false
 
@@ -43,11 +25,11 @@ defmodule AgenticAssistantPlatformVe.Usage.Analytics.Filters do
           date_from: Date.t(),
           date_to: Date.t(),
           tenant_id: pos_integer() | nil,
-          phase: String.t() | nil,
+          profile: String.t() | nil,
+          purpose: String.t() | nil,
+          provider: String.t() | nil,
           model: String.t() | nil,
-          route: String.t() | nil,
           outcome: String.t() | nil,
-          diagnosis: String.t() | nil,
           custom_window?: boolean(),
           fixed_tenant?: boolean()
         }
@@ -76,21 +58,29 @@ defmodule AgenticAssistantPlatformVe.Usage.Analytics.Filters do
     {date_to, errors} = parse_date(params["to"], :date_to, defaults.date_to, errors)
     {date_from, date_to, errors} = validate_window(date_from, date_to, defaults, errors)
     {tenant_id, errors} = parse_tenant(params["tenant"], tenant_scope, errors)
-    {phase, errors} = parse_text(params["phase"], :phase, 80, errors)
+    {profile, errors} = parse_text(params["profile"], :profile, 80, errors)
+    {purpose, errors} = parse_text(params["purpose"], :purpose, 80, errors)
+    {provider, errors} = parse_text(params["provider"], :provider, 80, errors)
+
+    errors =
+      Enum.reduce(["phase", "route", "diagnosis"], errors, fn key, acc ->
+        if present?(params[key]),
+          do: add_error(acc, :legacy, "Legacy workflow filters are unavailable"),
+          else: acc
+      end)
+
     {model, errors} = parse_text(params["model"], :model, 160, errors)
-    {route, errors} = parse_text(params["route"], :route, 220, errors)
     {outcome, errors} = parse_enum(params["outcome"], :outcome, @outcomes, errors)
-    {diagnosis, errors} = parse_enum(params["diagnosis"], :diagnosis, @diagnoses, errors)
 
     filters = %__MODULE__{
       date_from: date_from,
       date_to: date_to,
       tenant_id: tenant_id,
-      phase: phase,
+      profile: profile,
+      purpose: purpose,
+      provider: provider,
       model: model,
-      route: route,
       outcome: outcome,
-      diagnosis: diagnosis,
       custom_window?: custom_window?,
       fixed_tenant?: is_integer(tenant_scope)
     }
@@ -105,11 +95,11 @@ defmodule AgenticAssistantPlatformVe.Usage.Analytics.Filters do
       "to" => Date.to_iso8601(filters.date_to)
     }
     |> maybe_put("tenant", if(filters.fixed_tenant?, do: nil, else: filters.tenant_id))
-    |> maybe_put("phase", filters.phase)
+    |> maybe_put("profile", filters.profile)
+    |> maybe_put("purpose", filters.purpose)
+    |> maybe_put("provider", filters.provider)
     |> maybe_put("model", filters.model)
-    |> maybe_put("route", filters.route)
     |> maybe_put("outcome", filters.outcome)
-    |> maybe_put("diagnosis", filters.diagnosis)
   end
 
   @spec active?(t()) :: boolean()
@@ -117,16 +107,15 @@ defmodule AgenticAssistantPlatformVe.Usage.Analytics.Filters do
     filters.custom_window? or
       Enum.any?([
         if(filters.fixed_tenant?, do: nil, else: filters.tenant_id),
-        filters.phase,
+        filters.profile,
+        filters.purpose,
         filters.model,
-        filters.route,
         filters.outcome,
-        filters.diagnosis
+        filters.provider
       ])
   end
 
   def outcomes, do: @outcomes
-  def diagnoses, do: @diagnoses
   def maximum_window_days, do: @maximum_window_days
 
   defp parse_tenant(_value, tenant_scope, errors) when is_integer(tenant_scope),

@@ -12,15 +12,47 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RunWorker do
 
       run ->
         case Admission.claim(Scope.of(run), run.id) do
-          {:ok, lease} -> execute(lease)
-          {:error, :capacity_unavailable} -> {:snooze, 1}
-          {:error, _reason} -> :ok
+          {:ok, lease} ->
+            execute(lease, run.purpose)
+
+          {:error, :capacity_unavailable} ->
+            {:snooze, 1}
+
+          {:error, :turn_cancelled} ->
+            AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.settle_cancellation(run.id)
+
+          {:error, reason}
+          when reason in [
+                 :scope_unavailable,
+                 :knowledge_scope_changed,
+                 :memory_binding_unavailable,
+                 :memory_sources_unavailable
+               ] ->
+            AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.settle_unavailable(
+              Scope.of(run),
+              run.id,
+              run.fence
+            )
+
+          {:error, _reason} ->
+            :ok
         end
     end
   end
 
-  defp execute(lease) do
-    executor = Application.get_env(:agentic_assistant_platform_ve, :agent_runtime, [])[:executor]
+  defp execute(lease, purpose) do
+    executor =
+      case purpose do
+        "proof" ->
+          AgenticAssistantPlatformVe.AgentRuntime.Inference.ProofRunner
+
+        "memory" ->
+          AgenticAssistantPlatformVe.AgentRuntime.MemoryRunner
+
+        _ ->
+          Application.get_env(:agentic_assistant_platform_ve, :agent_runtime, [])[:executor] ||
+            AgenticAssistantPlatformVe.AgentRuntime.Runner
+      end
 
     if is_atom(executor) and not is_nil(executor) and Code.ensure_loaded?(executor) and
          function_exported?(executor, :run, 1) do
@@ -57,18 +89,62 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RunWorker do
 
       nil ->
         case Admission.heartbeat(lease) do
-          {:ok, _} -> await(task, lease)
-          {:error, _} -> :ok
+          {:ok, _} ->
+            await(task, lease)
+
+          {:error, :turn_cancelled} ->
+            AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.settle_cancellation(
+              lease.run_id
+            )
+
+          {:error, reason}
+          when reason in [
+                 :scope_unavailable,
+                 :knowledge_scope_changed,
+                 :memory_binding_unavailable,
+                 :memory_sources_unavailable
+               ] ->
+            AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.settle_unavailable(
+              lease.scope,
+              lease.run_id,
+              lease.fence
+            )
+
+          {:error, _} ->
+            :ok
         end
     end
   end
 
   defp finish(lease, status) do
     case AgentRuntime.finish(lease, status) do
-      {:ok, _} -> :ok
-      {:error, :children_active} -> invalid_transition(lease)
-      {:error, :stale_execution} -> :ok
-      {:error, _} -> {:error, :transition_unavailable}
+      {:ok, _} ->
+        :ok
+
+      {:error, :children_active} ->
+        invalid_transition(lease)
+
+      {:error, :stale_execution} ->
+        :ok
+
+      {:error, :turn_cancelled} ->
+        AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.settle_cancellation(lease.run_id)
+
+      {:error, reason}
+      when reason in [
+             :scope_unavailable,
+             :knowledge_scope_changed,
+             :memory_binding_unavailable,
+             :memory_sources_unavailable
+           ] ->
+        AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.settle_unavailable(
+          lease.scope,
+          lease.run_id,
+          lease.fence
+        )
+
+      {:error, _} ->
+        {:error, :transition_unavailable}
     end
   end
 

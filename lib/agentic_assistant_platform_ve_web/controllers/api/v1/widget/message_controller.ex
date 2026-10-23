@@ -3,8 +3,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Widget.MessageController do
 
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.Message
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.Widget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
   alias AgenticAssistantPlatformVeWeb.Api.V1.Widget.ErrorHelpers
   alias AgenticAssistantPlatformVeWeb.Plugs.WidgetRateLimit
 
@@ -14,15 +13,13 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Widget.MessageController do
     content = params["message"] || params["content"]
     metadata = params["metadata"] || %{}
 
-    with {:ok, chat_response_attrs} <-
-           Widget.chat_response_attrs(conn.assigns.tenant_scope),
-         {:ok,
+    with {:ok,
           %{user_message: %Message{} = message, assistant_message: %Message{} = assistant_message}} <-
            Chat.respond_to_user_message(
              conn.assigns.tenant_scope,
              session_id,
              content,
-             Keyword.merge([metadata: metadata], chat_response_attrs)
+             metadata: metadata
            ) do
       conn
       |> put_status(:created)

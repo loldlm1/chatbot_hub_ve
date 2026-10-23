@@ -2,7 +2,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Widget.ErrorHelpers do
   import Plug.Conn
   import Phoenix.Controller
 
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
 
   @max_public_retry_after_ms 120_000
 

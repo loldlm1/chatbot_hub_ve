@@ -4,9 +4,6 @@ defmodule AgenticAssistantPlatformVe.UsageTest do
   alias AgenticAssistantPlatformVe.Usage
   alias AgenticAssistantPlatformVe.Usage.Event
   alias AgenticAssistantPlatformVe.Usage.Pricing
-  alias AgenticAssistantPlatformVe.LLM.Attempts
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.Usage, as: LLMUsage
 
   test "record_event/2 stores safe tenant-scoped usage metadata" do
     scope = scope_fixture()
@@ -105,124 +102,7 @@ defmodule AgenticAssistantPlatformVe.UsageTest do
     assert Usage.list_daily_rollups(other_scope, date: today) == []
   end
 
-  test "message_economics/2 estimates usage and tier allowances without transcript content" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-    user_message = chat_message_fixture(scope, session, "private customer question")
-
-    assert {:ok, compaction_attempt} =
-             Attempts.create_started(scope, %{
-               chat_session_id: session.id,
-               user_message_id: user_message.id,
-               provider: "openrouter",
-               model: "openai/gpt-oss-120b",
-               attempt_number: 1,
-               input_hash: :crypto.hash(:sha256, "compaction"),
-               input_message_count: 2,
-               metadata: %{workflow_phase: "compaction"}
-             })
-
-    assert {:ok, _compaction_attempt} =
-             Attempts.mark_intermediate_succeeded(
-               scope,
-               compaction_attempt,
-               %Response{
-                 content: "{}",
-                 provider: "openrouter",
-                 model: "openai/gpt-oss-120b",
-                 usage:
-                   LLMUsage.new(%{
-                     input_tokens: 1_000,
-                     output_tokens: 120,
-                     provider_actual_cost_micros: 100,
-                     metadata: %{
-                       "usage_source" => "openrouter_response",
-                       "provider_actual_cost_unit" => "openrouter_credits"
-                     }
-                   })
-               },
-               %{"workflow_phase" => "compaction"}
-             )
-
-    assert {:ok, answer_attempt} =
-             Attempts.create_started(scope, %{
-               chat_session_id: session.id,
-               user_message_id: user_message.id,
-               provider: "openrouter",
-               model: "openai/gpt-oss-120b",
-               attempt_number: 2,
-               input_hash: :crypto.hash(:sha256, "answer"),
-               input_message_count: 4,
-               metadata: %{workflow_phase: "answer"}
-             })
-
-    assert {:ok, _answer_attempt} =
-             Attempts.mark_intermediate_succeeded(
-               scope,
-               answer_attempt,
-               %Response{
-                 content: "Respuesta",
-                 provider: "openrouter",
-                 model: "openai/gpt-oss-120b",
-                 usage:
-                   LLMUsage.new(%{
-                     input_tokens: 2_000,
-                     output_tokens: 300,
-                     provider_actual_cost_micros: 200,
-                     metadata: %{
-                       "usage_source" => "openrouter_response",
-                       "provider_actual_cost_unit" => "openrouter_credits"
-                     }
-                   })
-               },
-               %{"workflow_phase" => "answer"}
-             )
-
-    economics = Usage.message_economics(scope, margin_target: 0.70)
-
-    assert economics.completed_message_count == 1
-    assert economics.compaction_request_count == 1
-    assert economics.provider_request_count == 2
-    assert economics.averages.mean_input_tokens == 3_000
-    assert economics.averages.mean_output_tokens == 420
-    assert economics.estimated_cost_per_message_micros > 0
-    assert economics.provider_actual_cost_per_message_micros == 300
-    assert economics.historical_cost_per_message_micros == 300
-    assert economics.tiers["Starter"].monthly_price_micros == 150_000_000
-    assert economics.tiers["Pro"].customer_label == "unlimited"
-    refute inspect(economics) =~ "private customer question"
-  end
-
-  test "calculator uses global completed-turn averages and editable margin benefit math" do
-    scope = scope_fixture()
-    session = chat_session_fixture(scope)
-    user_message = chat_message_fixture(scope, session, "pregunta privada")
-
-    assert {:ok, attempt} =
-             Attempts.create_started(scope, %{
-               chat_session_id: session.id,
-               user_message_id: user_message.id,
-               provider: "openrouter",
-               model: "openai/gpt-oss-120b",
-               attempt_number: 1,
-               input_hash: :crypto.hash(:sha256, "answer"),
-               input_message_count: 3,
-               metadata: %{workflow_phase: "answer"}
-             })
-
-    assert {:ok, _attempt} =
-             Attempts.mark_intermediate_succeeded(
-               scope,
-               attempt,
-               %Response{
-                 content: "Respuesta",
-                 provider: "openrouter",
-                 model: "openai/gpt-oss-120b",
-                 usage: LLMUsage.new(%{input_tokens: 2_000, output_tokens: 500})
-               },
-               %{"workflow_phase" => "answer"}
-             )
-
+  test "calculator uses explicit editable observations and margin benefit math" do
     calculator =
       Usage.calculator(%{
         "mean_input_tokens" => "2000",
@@ -236,7 +116,6 @@ defmodule AgenticAssistantPlatformVe.UsageTest do
         "pro_monthly_price" => "500.00"
       })
 
-    assert calculator.baseline.completed_message_count >= 1
     assert calculator.result.expected_input_tokens == 10_000_000
     assert calculator.result.expected_output_tokens == 2_500_000
     assert calculator.result.expected_provider_cost_micros == 5_375_000

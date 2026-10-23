@@ -14,8 +14,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts do
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentMemory.Store
   alias AgenticAssistantPlatformVe.Audit.JSONSanitizer
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
@@ -141,7 +141,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts do
           error_message: nil,
           metadata: metadata
         }
-        |> Map.merge(Map.take(attrs, [:llm_attempt_id]))
 
       attempt
       |> ReasoningAttempt.changeset(update_attrs)

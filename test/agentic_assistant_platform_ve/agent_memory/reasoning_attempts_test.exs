@@ -4,8 +4,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ReasoningAttemptsTest do
   alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempts
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.Usage
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Usage
 
   setup do
     scope = scope_fixture()

@@ -4,7 +4,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.Session
-  alias AgenticAssistantPlatformVe.LLM.Attempt
   alias AgenticAssistantPlatformVe.RAG.Context
   alias AgenticAssistantPlatformVe.RAG.RetrievalScope
   alias AgenticAssistantPlatformVe.RAG.RetrievalTrace
@@ -17,6 +16,44 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
     provider_request provider_response api_key apikey token secret password
     authorization bearer integration widget admin
   )
+
+  @doc "Captures a retrieval under the current native run fence and execution owner."
+  def create_native(lease, %Context{} = context) do
+    AgenticAssistantPlatformVe.AgentRuntime.Admission.with_lease(lease, fn run, now ->
+      current = AgenticAssistantPlatformVe.AgentRuntime.ExecutionContext.load!(run, now)
+      {:ok, retrieval_scope} = RetrievalScope.from(current.scope)
+
+      message_id =
+        if run.chat_turn_id,
+          do:
+            Repo.get!(AgenticAssistantPlatformVe.Chat.Turn, run.chat_turn_id, log: false).user_message_id
+
+      attrs =
+        trace_attrs(retrieval_scope, current.session, %{id: message_id}, context)
+        |> Map.merge(%{agent_run_id: run.id, turn_generation: run.turn_generation})
+
+      trace =
+        case %RetrievalTrace{}
+             |> RetrievalTrace.create_changeset(attrs)
+             |> Repo.insert(log: false) do
+          {:ok, trace} -> trace
+          {:error, _} -> Repo.rollback(:retrieval_trace_unavailable)
+        end
+
+      case current.scope do
+        %Scope{} = scope ->
+          case Usage.record_retrieval(scope, trace) do
+            {:ok, _} -> :ok
+            _ -> Repo.rollback(:retrieval_trace_unavailable)
+          end
+
+        _ ->
+          :ok
+      end
+
+      Context.with_trace(context, trace.public_id)
+    end)
+  end
 
   def create(
         %Scope{} = scope,
@@ -50,25 +87,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
       %RetrievalTrace{}
       |> RetrievalTrace.create_changeset(attrs)
       |> Repo.insert()
-    end
-  end
-
-  def mark_completed(
-        %Scope{} = scope,
-        %RetrievalTrace{} = trace,
-        %Message{} = assistant_message,
-        %Attempt{} = attempt
-      ) do
-    with :ok <- ensure_trace_tenant(scope, trace),
-         :ok <- ensure_message_tenant(scope, assistant_message),
-         :ok <- ensure_attempt_tenant(scope, attempt) do
-      trace
-      |> RetrievalTrace.update_changeset(%{
-        assistant_message_id: assistant_message.id,
-        llm_attempt_id: attempt.id,
-        metadata: safe_metadata(Map.merge(trace.metadata || %{}, %{"completed" => true}))
-      })
-      |> Repo.update()
     end
   end
 
@@ -108,14 +126,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
 
   defp ensure_message_tenant(%Scope{} = scope, %Message{} = message) do
     if message.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
-  end
-
-  defp ensure_attempt_tenant(%Scope{} = scope, %Attempt{} = attempt) do
-    if attempt.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
-  end
-
-  defp ensure_trace_tenant(%Scope{} = scope, %RetrievalTrace{} = trace) do
-    if trace.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
   end
 
   defp ensure_runtime_session(%RuntimeScope{scope_type: "tenant"} = scope, %Session{} = session) do

@@ -6,7 +6,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.IngestTurnWorkerTest do
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.IngestTurnWorker
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.TurnLifecycle
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
 
   describe "perform/1" do
     test "persists completed turn events idempotently from stored redacted messages" do

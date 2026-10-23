@@ -56,7 +56,13 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Scope do
   end
 
   def run!(run, now) do
+    if run.purpose == "memory",
+      do: AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution.authorize!(run, now)
+
     if run.chat_session_id, do: session!(of(run), run.chat_session_id, now)
+
+    if run.chat_turn_id,
+      do: AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.authorize!(run, now)
 
     if is_nil(run.chat_session_id) and run.purpose in ["chat", "child"],
       do: Repo.rollback(:scope_unavailable)

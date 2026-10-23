@@ -17,12 +17,12 @@ mix quality.agent
 module-size gate and tests. It may change `mix.lock`; review exact lock deltas.
 `mix quality.agent`: dependency audit, Sobelow, Credo, size, Dialyzer and Doctor in
 fail mode. Do not reduce thresholds or waive failures. Exact Dialyzer annotations
-in `.dialyzer_ignore.exs` retain seven source-located Ecto.Multi opacity findings
-under Elixir1.19.6/OTP28.5.0.8; eleven obsolete filters were removed after the
-upgrade. `list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
+in `.dialyzer_ignore.exs` retain two source-located Ecto.Multi opacity findings
+under Elixir1.19.6/OTP28.5.0.8; obsolete filters were removed after the
+upgrade and runtime retirement. `list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
 changes rather than broadening suppression.
 
-`mix setup` creates/migrates the selected dev DB, seeds model catalog and builds
+`mix setup` creates/migrates the selected dev DB, initializes the owned database and builds
 assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
 never use it against preserved data. For isolated checks, choose a unique absent
 `MIX_TEST_PARTITION`; the DB is `agentic_assistant_platform_ve_test<SUFFIX>`.
@@ -71,13 +71,13 @@ The compatibility foundation was validated locally on 2026-10-23:
   `mix quality.agent` gates passed without weakened thresholds.
 - Real BeamWeaver execution covered incremental tools, cancellation, portable
   compaction and checkpoint serialization followed by restored tool execution.
-  Shared durable scheduling and fencing belong to the next runtime increment.
+  The later durable increment supplies shared scheduling and fencing.
 - Native production assets/release, the pinned Docker build and TypeScript passed.
   Chromium desktop, 390px mobile and keyboard checks passed over native HTTPS,
   including model denial, disconnect and secret-free remount. Outbound certificate
   verification remained enabled; no remote service was deployed.
 - Live OAuth inference remains pending and unverified connections stay disabled.
-  The legacy chat runtime remains active until its owning cutover increment.
+  These are historical foundation checks, not proof of live provider access.
 
 The additive replacement runtime is disabled by default. Its execution queues
 separate root runs, bounded children and recovery maintenance. A 15-second lease
@@ -117,6 +117,27 @@ TypeScript passed. Native HTTPS Chromium covered owner toggling, persisted
 remount, revoked-session denial, keyboard use and 390px layout with no page
 errors. These checks use synthetic fixtures; live OAuth remains pending.
 
+The native store cutover passed locally on 2026-10-23: `mix precommit`
+reported 726 tests, zero failures and two deliberate cluster exclusions; all six
+`mix quality.agent` gates passed without weakened thresholds. The separate
+recovery/accounting cohort passed on two BEAM nodes. TypeScript, production
+assets and the native release passed.
+
+A fresh owned database passed all ten cutover migrations, rollback and
+re-migration. Restored columns, constraints and indexes match the prior schema;
+retirement refuses executing legacy jobs and removes only the five retired
+worker identities after cancellation. Eighteen obsolete assistant tables are
+retired without `CASCADE`; historical migration bytes remain unchanged. Rollback
+restores empty schema, not removed development rows or jobs. Preserve unresolved
+financial liabilities and use the matched code/schema rollback point.
+
+Native HTTPS Chromium covered widget loading, an actual synthetic native run,
+SSE completion, cancellation, redacted snapshot restore, 390px layout, keyboard,
+teardown and scoped owner diagnostics with zero page errors. Synthetic readiness
+was disabled and its widget key revoked afterward. This does not prove real
+OAuth inference or the later admin/retention/capacity increments. Debug-log
+regressions cover native widget persistence and both public search aliases.
+
 ## Onboarding and derived catalog
 
 1. Create/update the internal owner with privately supplied `ADMIN_EMAIL` and
@@ -134,43 +155,39 @@ errors. These checks use synthetic fixtures; live OAuth remains pending.
    URL/token only to the Next server. Rails callback preferences point to Phoenix
    with exact `source_store_id`; its event token uses a private server env reference.
 6. Widget enablement is separate: allowed parent origin, low-privilege widget key,
-   install snippet and supported workflow readiness. Search success is not chat
+   install snippet and exact native profile proof. Search success is not chat
    readiness. Raw keys are shown once; rotate/revoke through owned admin controls.
 
 Bounded retrieval inspection:
 
 ```sh
 mix rag.reindex_chunks --tenant-public-id <tenant-public-id> --dry-run
-mix openrouter.benchmark --dry-run --limit 1
-mix llm.strict_schema_report --chat-session-public-id <chat-session-public-id>
 ```
 
-Omitting reindex `--dry-run` enqueues mutation of derived state. Live provider
-benchmarks and Bumblebee/model downloads require separate explicit scope/cost
-choices; keep fake/local providers for compatibility checks. Durable work belongs
-in Oban; inspect only scoped owned jobs and retry reasons. Pruning is split across
-chat/memory/snapshot/usage/trace/integration workers; inspect each policy/backlog,
-not one imagined universal deletion task. Retention defaults are in the contract.
+Omitting reindex `--dry-run` enqueues mutation of derived state. Real inference
+and Bumblebee/model downloads require deliberate configuration/cost scope.
+Durable work belongs in Oban; inspect scoped owned jobs and bounded retry reasons.
+Chat/memory/usage/retrieval/integration pruning remain separate policies; the
+coordinated 30-day copy policy is part of the retention increment.
 
-## Workflow operations
+## Native agent operations
 
-These task names retain historical Phase69 naming; default workflow commands
-scope to staging and refuse production. A local command does not authorize remote
-access or prove that staging infrastructure exists.
+Use `/admin/runtime/models` for scoped provider connections and exact model/
+reasoning proof. Account registration, model discovery and completed inference
+are different states. Unverified connections stay unavailable. The application
+kill switch is `:agent_runtime, enabled: false`; no builder assignment or old
+workflow/bootstrap/model-probe task is required or supported.
 
-```sh
-mix agentic_assistant_platform_ve.phase69.default_workflow --tenant-public-id <tenant-public-id> --verify-only
-mix agentic_assistant_platform_ve.phase69.default_ready --tenant-public-id <tenant-public-id>
-mix agentic_assistant_platform_ve.phase69.default_observe --tenant-public-id <tenant-public-id>
-```
+Native conversation/turn diagnostics show safe runs, actual sends and coverage.
+Unknown provider cost is unavailable, never zero. Usage projection retries cannot
+undo a financial settlement; inspect native reservations for billing truth.
+Cancellation and retry retain generation fencing. Recover only owned work;
+never erase unknown liabilities or replay a send to repair a missing result.
 
-Read the task's `@moduledoc`/options and verify target DB, owner, assistant,
-environment, rollout, version/evidence hashes first. `default_workflow` without
-`--verify-only` can provision; `--activate`/`--disable` mutate state. Readiness
-`--seal` and observation `--audit` also mutate evidence. Do not execute these as
-read-only inspection. Kill/revoke/compatible-version reassignment is controlled
-recovery, preserving history; static fallback is retired. The full authority and
-readiness requirements are in [workflows](workflows.md).
+The store and background memory paths use BeamWeaver/ReqLLM. The admin profile,
+native MCP writes/approvals, merchant traces/frame, 30-day copy pruning and
+55-root capacity acceptance remain later increment gates. Live eligible OpenAI
+OAuth proof remains pending under the user's sequencing amendment.
 
 ## Debugging
 
@@ -187,7 +204,11 @@ Safe fields: service/environment/release, request ID, validated debug ID, safe
 public tenant/chat/turn/retrieval IDs, sanitized method/path/status, duration and
 bounded error class. No raw credentials/cookies/auth headers/passwords/customer
 messages/transcripts/prompts/provider/tool/webhook payloads, full bodies or signed
-blob/document URLs. Scrub values before writing evidence, not after sharing it.
+blob/document URLs. Scrub values before writing evidence, not after sharing it. Raw SQL parameter
+logging is disabled in every environment; connection-error details remain sanitized.
+Phoenix also filters message, search, prompt, tool and context fields when request
+debug logging is enabled. Use scoped content-free telemetry and retained diagnostics
+for investigation.
 
 For an owned private debug bundle, record format, UTC window, local origins,
 commits/commands, line bounds and capture status in `manifest.json`; inspect it
@@ -251,17 +272,20 @@ recovery material.
 Restore only into absent owned local database/storage names. Verify targets,
 counts/schema/sequences, representative data/media hashes, owner isolation and
 decryption before use; never reset preserved data/workers or replay financial
-issuance. Rebuildable catalog is distinct from irreplaceable workflow/account/
+issuance. Rebuildable catalog is distinct from irreplaceable native financial/account/
 audit state. Application image/Git rollback cannot reverse database migration.
 
-For workflow recovery verify target hashes, disable/revoke when needed and
-reassign only a compatible known-good immutable version. Preserve kill switch,
-evidence/version history and bounded unavailable behavior. Bootstrap is explicit,
-idempotent and nondestructive; it is not a reset or startup activation.
+Stop admission and owned jobs before reverting code/schema. The legacy-retirement
+migration removes only named obsolete assistant tables and their three surviving
+attachments, and refuses executing legacy jobs. Its rollback restores empty
+schema, not deleted development rows/jobs. Preserve native billing holds and
+originating credentials. Native profile/version compatibility and current lease
+fences control checkpoint recovery; there is no static fallback or implicit seed
+activation. Bootstrap remains explicit and never provisions inference credentials.
 
 No staging or production VPS is currently defined. Future deployment needs its
 own infrastructure/domain/TLS, environment-specific secrets, matched backups,
 release/DB rollback, scoped smoke/observation and authorization. Old phase host
 addresses, model experiments and staging receipts do not establish current
-readiness. Production/organization adoption and RAG/LLM/widget redesign remain
-separate future work.
+readiness. Live commercial/provider activation, hosting rollout, RAG redesign and Flutter
+remain separate future work.

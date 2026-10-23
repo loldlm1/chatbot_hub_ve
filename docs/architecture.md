@@ -6,7 +6,7 @@
 | --- | --- |
 | `spree_store_ve` | Rails commerce/admin/API, native catalog and variant IDs, media, money, fiscal records |
 | `spree-storefront-FE` | Next public storefront and PDF presentation; server-side commerce/search adapters |
-| `agentic_assistant_platform_ve` | Phoenix assistant/chat/search/widget, scoped derived knowledge, workflows and diagnostics |
+| `agentic_assistant_platform_ve` | Phoenix assistant/chat/search/widget, scoped derived knowledge, native agents and diagnostics |
 
 Resolve independent repositories from the umbrella or maintained worktrees;
 relative sibling paths inside an isolated worktree may not contain all three.
@@ -19,7 +19,7 @@ examples do not authorize adding their frameworks, services or dependencies.
 
 ## Domain and trust model
 
-- Core contexts: `Accounts`, `Tenants`, `ApiKeys`, `Chat`, `LLM`, `RAG`, `Usage`,
+- Core contexts: `Accounts`, `Tenants`, `ApiKeys`, `Chat`, `AgentRuntime`, `RAG`, `Usage`,
   `Audit`; commerce-specific contexts: `Ecommerce`, `Catalog`, `Integrations`.
 - Organizations and tenants have explicit memberships; this is not a single
   tenant-owner foreign key. Assistants have a tenant or organization owner,
@@ -37,7 +37,7 @@ examples do not authorize adding their frameworks, services or dependencies.
 
 PostgreSQL owns durable state: tenants/organizations/assistants, digest tokens,
 encrypted outbound credentials, conversations and safe memory, derived catalog,
-RAG chunks, workflow versions/assignments/evidence, usage and audit records.
+RAG chunks, native runs/checkpoints/dispatches, allowance reservations, usage and audit records.
 Extensions are `vector`, `pg_trgm`, `citext`, `pgcrypto`; Ecto constraints enforce
 ownership and uniqueness. Oban handles durable external work and pruning.
 
@@ -55,8 +55,9 @@ Cache identity includes effective owner and embedding mode. Other chat retrieval
 paths may use their configured embeddings/live-fact enrichment.
 
 `Req` implements outbound commerce/provider adapters behind behaviours. Mox and
-Bypass provide isolated test boundaries. Internal LLM routing owns attempts,
-provider admission, budgets and safe diagnostics; it is not a browser SDK.
+Bypass provide isolated test boundaries. Native inference admission owns every
+actual send, operational budgets and conservative financial settlement.
+BeamWeaver manages the model/tool loop through the project ReqLLM bridge.
 Accepted memory is durable and scoped in PostgreSQL. See [workflows](workflows.md).
 
 ## Browser boundaries
@@ -74,34 +75,27 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 
 - Technical rename and chunk/keyword search are implemented. Four pinned shared
   skills and two native read-only specialist roles are committed locally.
-- Workflow source compilation, immutable persistence, scoped assignments,
-  simulation/evaluation and guarded runtime selection are implemented. Live
-  planned chat resolves supported assignments or returns bounded unavailable.
-  Static `planned_tool_answer` fallback was retired; template assets remain inputs.
-- Phase 69's original default-flip/live-observation/rollback gate was not accepted
-  at its closeout. Later Phase 70 recorded static retirement and bounded historical
-  staging evidence. Neither supplies current infrastructure or production proof.
-- Production/organization workflow adoption, arbitrary live graph execution,
-  persisted approval decisions and side-effecting tools remain deferred.
-  Organization diagnostics/accounting and ambiguous-timeout cost attribution have
-  limits; async memory work is not an unlimited or free resource.
-- The local BeamWeaver/ReqLLM replacement is authorized and in progress; the
-  legacy runtime remains active until its owning cutover sprint. Live OAuth proof
-  is pending; unverified connections cannot serve live requests. RAG redesign
-  and Flutter remain future plans. Spree 6 rc4 and native
-  SDK 2 rc4 retain release-candidate limits. No defined staging/production VPS,
-  deployment, external-provider activation or new semantic-search quality claim.
-- Compatibility foundation uses BeamWeaver 1.0.0, ReqLLM 1.29.0 and a project
-  ChatModel adapter. Scoped provider registrations and OAuth attempts are
-  additive. Official SIWC uses public Responses, not a Codex backend endpoint.
-  Portable compaction/serialization is distinct from the application-owned
-  durable scheduling and checkpoint fencing. The additive runtime now stores
-  scoped runs, fenced leases/checkpoints and shared admission in PostgreSQL;
-  Oban executes and recovers owned work. It remains disabled for public chat
-  until the storefront cutover. Active approvals retain conversation ownership
-  while releasing execution capacity. Provider permits and monthly reservations
-  are independent of best-effort usage telemetry.
+- The storefront cutover uses one immutable BeamWeaver profile, fenced native
+  runs/checkpoints, strict catalog evidence and compatible Chat/widget entrypoints.
+  Legacy LLM orchestration, provider parsers, builder/compiler, assignment/eval
+  controls, model probes, obsolete tables and diagnostic exports are retired.
+- Native background memory derivation/acceptance shares the same provider,
+  admission, fencing and financial boundary. Deterministic summaries and scoped
+  accepted memory remain; expired sources cannot promote new derived content.
+- Provider connections and completed exact profile proofs are separate evidence.
+  Official Sign in with ChatGPT uses public Responses. Unverified OAuth connections
+  remain disabled; commercial eligibility and actual model/reasoning availability
+  are external gates. Explicit API keys and owner-enabled OpenRouter use the same
+  application boundary without borrowing another owner's credentials or funds.
+- Scoped diagnostics project native runs and actual sends. Usage/cost retain
+  unknowns and coverage. Durable usage jobs cannot undo the financial ledger.
+- The admin profile remains disabled pending native Spree delegation, MCP tools,
+  exact approval and unknown-effect reconciliation. The embedded admin surface,
+  merchant traces, coordinated 30-day copy deletion and 55-root capacity acceptance
+  belong to later increments; their approved design is not completion evidence.
+- RAG redesign and Flutter remain future work. Spree 6 rc4 and native SDK 2 rc4
+  retain release-candidate limits. No staging/production VPS, deployment,
+  external-provider throughput SLA or new semantic-search quality claim exists.
 
-[Operations](operations.md) records the bounded local acceptance outcome and
-recovery prerequisites. Historical prose is available through Git, not a second
-maintained archive or context tree.
+[Operations](operations.md) records bounded local evidence and recovery prerequisites.
+Historical prose remains in Git; no maintained archive or extra context tree exists.

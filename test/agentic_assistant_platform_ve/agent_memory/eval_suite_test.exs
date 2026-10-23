@@ -1,12 +1,10 @@
 defmodule AgenticAssistantPlatformVe.AgentMemory.Evals.EvalSuiteTest do
   use ExUnit.Case, async: true
 
-  alias AgenticAssistantPlatformVe.AgentMemory.Evals.Baseline
   alias AgenticAssistantPlatformVe.AgentMemory.Evals.Fixture
 
   @fixture_path "test/support/fixtures/agent_memory/phase_48_eval_cases.json"
   @minimum_case_count 20
-  @phases ~w(planner tool_orchestrator final_answer)
   @required_categories ~w(
     anaphora
     context_budget_pressure
@@ -97,25 +95,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Evals.EvalSuiteTest do
     end
   end
 
-  test "baseline manifests can be built for every case and LLM attempt phase" do
-    fixture = Fixture.load_file!(@fixture_path)
-
-    for eval_case <- fixture["cases"], phase <- @phases do
-      manifest = Baseline.build_prompt_manifest(eval_case, phase)
-
-      assert manifest["case_id"] == eval_case["id"]
-      assert manifest["phase"] == phase
-      assert manifest["metadata"]["fixture_category"] == eval_case["category"]
-      assert manifest["recall"]["enabled"] == false
-      assert manifest["recall"]["strategy"] == "phase_48_baseline_fixture"
-      assert manifest["input_token_estimate"] > 0
-      assert Map.has_key?(manifest["source_tokens"], "recent_transcript")
-
-      assert Enum.all?(manifest["layers"], &(&1["token_estimate"] > 0))
-      assert transcript_range_valid?(manifest["transcript_range"])
-    end
-  end
-
   test "historical plumbing topic-drift regression remains represented" do
     fixture = Fixture.load_file!(@fixture_path)
     eval_case = Fixture.case_by_id!(fixture, "historical_plumbing_manual_qa_regression")
@@ -155,13 +134,4 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Evals.EvalSuiteTest do
       )
     end)
   end
-
-  defp transcript_range_valid?(%{
-         "start_sequence" => start_sequence,
-         "end_sequence" => end_sequence
-       }) do
-    is_integer(start_sequence) and is_integer(end_sequence) and start_sequence <= end_sequence
-  end
-
-  defp transcript_range_valid?(_range), do: false
 end

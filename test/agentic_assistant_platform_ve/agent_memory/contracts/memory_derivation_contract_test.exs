@@ -3,6 +3,43 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryDerivationContr
 
   alias AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryDerivationContract
 
+  test "wire schema uses category fields and explicit nullable source ranges in strict mode" do
+    format = MemoryDerivationContract.response_format()["json_schema"]
+    assert format["name"] == "agent_memory_derivation_v1"
+    assert format["strict"] == true
+    properties = format["schema"]["properties"]
+
+    for {_category, array} <- properties do
+      item = array["items"]
+      assert Enum.sort(item["required"]) == Enum.sort(Map.keys(item["properties"]))
+      assert item["additionalProperties"] == false
+      assert item["properties"]["source_start_sequence"]["type"] == ["integer", "null"]
+      assert item["properties"]["source_end_sequence"]["type"] == ["integer", "null"]
+    end
+
+    observation = properties["observations"]["items"]["properties"]
+    assert Map.has_key?(observation, "observation_type")
+    refute Map.has_key?(observation, "conclusion_type")
+    refute Map.has_key?(observation, "entry_type")
+
+    payload =
+      Map.new(MemoryDerivationContract.root_keys(), &{&1, []})
+      |> Map.put("observations", [
+        %{
+          "observation_type" => "user_stated",
+          "level" => "explicit",
+          "content" => "Prefiere rojo",
+          "confidence" => "high",
+          "source_event_ids" => [1],
+          "source_message_ids" => [2],
+          "source_start_sequence" => nil,
+          "source_end_sequence" => nil
+        }
+      ])
+
+    assert {:ok, _} = MemoryDerivationContract.parse(payload)
+  end
+
   test "parses explicit user observations and assistant commitments with source references" do
     payload = %{
       "observations" => [

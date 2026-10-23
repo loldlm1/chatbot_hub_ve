@@ -5,8 +5,8 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.OrganizationWidget.TurnStreamCont
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.ToolActivity
   alias AgenticAssistantPlatformVe.Chat.Turn
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.StreamEvent
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.Chat.StreamEvent
   alias AgenticAssistantPlatformVeWeb.Api.V1.Widget.ErrorHelpers
   alias AgenticAssistantPlatformVeWeb.Plugs.WidgetRateLimit
 
@@ -21,8 +21,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.OrganizationWidget.TurnStreamCont
            Chat.start_runtime_turn(scope, session_id, content,
              client_turn_id: params["client_turn_id"],
              metadata: metadata
-           ),
-         {:ok, %Turn{} = turn} <- Chat.run_runtime_turn(scope, turn) do
+           ) do
       stream_turn(conn, turn)
     else
       error -> handle_turn_error(conn, error)
@@ -32,8 +31,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.OrganizationWidget.TurnStreamCont
   def retry(conn, %{"session_id" => session_id, "turn_id" => turn_id}) do
     scope = conn.assigns.assistant_runtime_scope
 
-    with {:ok, %Turn{} = turn} <- Chat.retry_runtime_turn(scope, session_id, turn_id),
-         {:ok, %Turn{} = turn} <- Chat.run_runtime_turn(scope, turn) do
+    with {:ok, %Turn{} = turn} <- Chat.retry_runtime_turn(scope, session_id, turn_id) do
       stream_turn(conn, turn)
     else
       error -> handle_turn_error(conn, error)

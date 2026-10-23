@@ -11,7 +11,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
   alias AgenticAssistantPlatformVe.Chat.Turn
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.IngestTurnWorker
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 

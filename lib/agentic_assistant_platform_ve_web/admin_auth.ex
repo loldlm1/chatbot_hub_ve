@@ -79,7 +79,19 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuth do
            |> Phoenix.LiveView.attach_hook(
              :admin_shell_current_path,
              :handle_params,
-             &assign_admin_path/3
+             fn params, uri, socket ->
+               case authorize_live_owner(session["operator_token"], socket) do
+                 {:cont, socket} -> assign_admin_path(params, uri, socket)
+                 result -> result
+               end
+             end
+           )
+           |> Phoenix.LiveView.attach_hook(
+             :admin_owner_authority,
+             :handle_event,
+             fn _event, _params, socket ->
+               authorize_live_owner(session["operator_token"], socket)
+             end
            )}
         else
           {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/admin/login")}
@@ -87,6 +99,17 @@ defmodule AgenticAssistantPlatformVeWeb.AdminAuth do
 
       socket ->
         {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/admin/login")}
+    end
+  end
+
+  # Keep the token in the server hook closure, outside browser assigns.
+  defp authorize_live_owner(token, socket) do
+    operator = token && Accounts.get_user_by_session_token(token)
+
+    if owner_operator?(operator) do
+      {:cont, Phoenix.Component.assign(socket, :current_operator, operator)}
+    else
+      {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/admin/login")}
     end
   end
 

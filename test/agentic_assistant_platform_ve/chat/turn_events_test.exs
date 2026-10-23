@@ -3,7 +3,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnEventsTest do
 
   alias AgenticAssistantPlatformVe.Chat.ToolActivity
   alias AgenticAssistantPlatformVe.Chat.TurnEvents
-  alias AgenticAssistantPlatformVe.LLM.StreamEvent
+  alias AgenticAssistantPlatformVe.Chat.StreamEvent
 
   test "workflow progress events use fixed safe public labels" do
     event =

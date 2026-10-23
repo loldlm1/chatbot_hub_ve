@@ -3,7 +3,6 @@ defmodule AgenticAssistantPlatformVeWeb.AdminRoutesTest do
 
   alias AgenticAssistantPlatformVe.Catalog
   alias AgenticAssistantPlatformVe.Chat
-  alias AgenticAssistantPlatformVe.LLM.Attempts
 
   test "canonical global and tenant admin routes mount for an owner", %{conn: conn} do
     operator = operator_fixture()
@@ -25,18 +24,6 @@ defmodule AgenticAssistantPlatformVeWeb.AdminRoutesTest do
                enqueue?: false
              )
 
-    assert {:ok, attempt} =
-             Attempts.create_started(scope, %{
-               chat_session_id: session.id,
-               user_message_id: turn.user_message_id,
-               provider: "fake",
-               model: "fake:test",
-               attempt_number: 1,
-               input_hash: :crypto.hash(:sha256, "canonical route prompt"),
-               input_message_count: 1,
-               metadata: %{"workflow_phase" => "planner"}
-             })
-
     routes = [
       {~p"/admin", "Operations overview"},
       {~p"/admin/tenants", "Tenants"},
@@ -44,13 +31,12 @@ defmodule AgenticAssistantPlatformVeWeb.AdminRoutesTest do
       {~p"/admin/organizations/#{organization.id}", "Canonical Route Organization"},
       {~p"/admin/analytics", "Analytics"},
       {~p"/admin/economics", "Economics calculator"},
-      {~p"/admin/runtime/models", "OpenRouter models"},
+      {~p"/admin/runtime/models", "Provider connections"},
       {~p"/admin/system/jobs", "Oban jobs"},
       {~p"/admin/tenants/#{tenant_id}", "Canonical Route Tenant"},
       {~p"/admin/tenants/#{tenant_id}/conversations", "Conversations"},
-      {~p"/admin/tenants/#{tenant_id}/conversations/#{session.public_id}", "Session workspace"},
-      {~p"/admin/tenants/#{tenant_id}/turns/#{turn.public_id}", "Turn workspace"},
-      {~p"/admin/tenants/#{tenant_id}/attempts/#{attempt.id}", "LLM attempt inspector"},
+      {~p"/admin/tenants/#{tenant_id}/conversations/#{session.public_id}", "Conversation"},
+      {~p"/admin/tenants/#{tenant_id}/turns/#{turn.public_id}", "Turn"},
       {~p"/admin/tenants/#{tenant_id}/llm-operations", "LLM operations"},
       {~p"/admin/tenants/#{tenant_id}/knowledge/catalog", "Catalog"},
       {~p"/admin/tenants/#{tenant_id}/knowledge/catalog/#{product.id}", "Canonical Product"},

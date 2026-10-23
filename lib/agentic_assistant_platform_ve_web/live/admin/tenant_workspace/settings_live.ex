@@ -5,11 +5,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
 
   alias AgenticAssistantPlatformVe.AdminOperations
   alias AgenticAssistantPlatformVe.ApiKeys
-  alias AgenticAssistantPlatformVe.Chat.PromptBuilder
   alias AgenticAssistantPlatformVe.Chat.TenantExpertise
-  alias AgenticAssistantPlatformVe.Chat.Workflow
-  alias AgenticAssistantPlatformVe.LLM.OpenRouterCatalog
-  alias AgenticAssistantPlatformVe.LLM.RouteCatalog
   alias AgenticAssistantPlatformVe.Tenants
   alias AgenticAssistantPlatformVe.Tenants.AssistantProfile
   alias AgenticAssistantPlatformVe.Tenants.Tenant
@@ -134,41 +130,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
     end
   end
 
-  def handle_event("update_llm_routing", %{"widget" => submitted_attrs}, socket) do
-    attrs = normalize_llm_routing_attrs(submitted_attrs)
-
-    case Widget.update_settings(socket.assigns.scope, socket.assigns.widget_settings, attrs) do
-      {:ok, settings} ->
-        AdminAudit.record_socket(socket, "admin.llm_routing.update",
-          tenant_id: socket.assigns.tenant.id,
-          target_type: "widget_settings",
-          target_id: settings.id,
-          metadata: %{
-            llm_mode: settings.llm_mode,
-            workflow_contract: settings.workflow_contract,
-            live_llm_routes: settings.live_llm_routes,
-            ordered_route_count: length(settings.live_llm_routes || []),
-            openrouter_provider_strategy: settings.openrouter_provider_strategy,
-            planner_reasoning_effort: settings.planner_reasoning_effort,
-            final_answer_reasoning_min_effort: settings.final_answer_reasoning_min_effort,
-            final_answer_reasoning_max_effort: settings.final_answer_reasoning_max_effort,
-            llm_retry_budget: settings.llm_response_retry_budget,
-            live_llm_daily_attempt_limit: settings.live_llm_daily_attempt_limit,
-            context_budget_mode: settings.prompt_budget_mode
-          }
-        )
-
-        {:noreply, socket |> put_flash(:info, "LLM routing updated.") |> load_tenant_data()}
-
-      {:error, changeset} ->
-        {:noreply,
-         socket
-         |> assign(:widget_form, to_form(changeset, as: :widget))
-         |> assign(:widget_routes_text, textarea_text(submitted_attrs["live_llm_routes"]))
-         |> assign_widget_route_states(parse_routes(submitted_attrs["live_llm_routes"]))}
-    end
-  end
-
   def handle_event("update_assistant_profile", %{"assistant_profile" => attrs}, socket) do
     attrs = normalize_assistant_profile_attrs(attrs)
 
@@ -248,20 +209,13 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
     |> assign(:widget_settings, widget_settings)
     |> assign(:widget_form, to_form(Widget.change_settings(widget_settings), as: :widget))
     |> assign(:widget_prompts_text, prompts_text(widget_settings.suggested_prompts || []))
-    |> assign(:widget_routes_text, routes_text(widget_settings.live_llm_routes || []))
-    |> assign_widget_route_states(widget_settings.live_llm_routes || [])
     |> assign(:assistant_profile, assistant_profile)
-    |> assign(
-      :effective_prompt_preview,
-      PromptBuilder.effective_prompt_preview(assistant_profile)
-    )
+    |> assign(:assistant_profile_warnings, TenantExpertise.warnings(assistant_profile))
     |> assign(
       :assistant_profile_form,
       to_form(Tenants.change_assistant_profile(assistant_profile), as: :assistant_profile)
     )
     |> assign_profile_texts(assistant_profile)
-    |> assign(:assistant_runtime_summary, Workflow.summary(widget_settings.workflow_contract))
-    |> assign(:effective_prompt_budget_mode, Widget.effective_prompt_budget_mode(widget_settings))
     |> assign(:widget_embed_snippet, embed_script_snippet(socket.assigns.tenant.public_id))
     |> assign(:widget_preview_version, System.unique_integer([:positive]))
   end
@@ -287,23 +241,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
     end)
   end
 
-  defp normalize_llm_routing_attrs(attrs) do
-    attrs
-    |> Map.take([
-      "llm_mode",
-      "prompt_budget_mode",
-      "planner_reasoning_effort",
-      "final_answer_reasoning_min_effort",
-      "final_answer_reasoning_max_effort",
-      "llm_response_retry_budget",
-      "openrouter_provider_strategy",
-      "live_llm_routes",
-      "live_llm_daily_attempt_limit"
-    ])
-    |> Map.put("workflow_contract", "planned_tool_answer")
-    |> update_attr("live_llm_routes", &parse_routes/1)
-  end
-
   defp update_attr(attrs, key, mapper) do
     if Map.has_key?(attrs, key), do: Map.update!(attrs, key, mapper), else: attrs
   end
@@ -320,19 +257,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
 
   defp prompts_text(prompts) when is_list(prompts), do: Enum.join(prompts, "\n")
   defp prompts_text(_prompts), do: ""
-
-  defp parse_routes(value) when is_binary(value) do
-    value
-    |> String.split("\n")
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == ""))
-  end
-
-  defp parse_routes(value) when is_list(value), do: value
-  defp parse_routes(_value), do: []
-
-  defp routes_text(routes) when is_list(routes), do: Enum.join(routes, "\n")
-  defp routes_text(_routes), do: ""
 
   defp textarea_text(value) when is_binary(value), do: value
   defp textarea_text(value) when is_list(value), do: Enum.join(value, "\n")
@@ -396,18 +320,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
   defp lines_text(values) when is_list(values), do: Enum.join(values, "\n")
   defp lines_text(_values), do: ""
 
-  defp preview_size(%{
-         character_count: characters,
-         token_estimate: tokens,
-         character_budget: budget,
-         truncated?: truncated?
-       }) do
-    suffix = if truncated?, do: " trimmed", else: ""
-    "#{tokens} tokens, #{characters}/#{budget} chars#{suffix}"
-  end
-
-  defp preview_size(_size), do: "0 tokens"
-
   defp widget_position_options do
     WidgetSettings.positions()
     |> Enum.map(fn
@@ -415,63 +327,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
       "bottom_left" -> {"Bottom left", "bottom_left"}
     end)
   end
-
-  defp widget_llm_mode_options do
-    [
-      {"Demo response", "fake"},
-      {"Live routes", "live_openrouter"}
-    ]
-  end
-
-  defp widget_prompt_budget_options do
-    [{"App default (8k)", ""}] ++
-      Enum.map(WidgetSettings.prompt_budget_modes(), &{&1, &1})
-  end
-
-  defp widget_reasoning_effort_options do
-    Enum.map(WidgetSettings.reasoning_efforts(), &{String.capitalize(&1), &1})
-  end
-
-  defp widget_openrouter_provider_strategy_options do
-    [
-      {"Weighted provider order", "weighted"},
-      {"No provider order", "none"}
-    ]
-  end
-
-  defp widget_llm_response_retry_budget_options do
-    WidgetSettings.llm_response_retry_budget_range()
-    |> Enum.map(fn
-      0 -> {"Manual only", 0}
-      1 -> {"One retry", 1}
-      value -> {"#{value} retries", value}
-    end)
-  end
-
-  defp widget_live_llm_route_options, do: RouteCatalog.options()
-
-  defp assign_widget_route_states(socket, routes) do
-    route_states =
-      routes
-      |> RouteCatalog.normalize_route_ids()
-      |> OpenRouterCatalog.route_states()
-
-    socket
-    |> assign(:widget_route_states, route_states)
-    |> assign(:widget_route_cleanup_states, Enum.reject(route_states, & &1.selectable?))
-  end
-
-  defp route_state_badge_class(%{selectable?: true}), do: "badge badge-success badge-sm"
-  defp route_state_badge_class(%{status: "disabled"}), do: "badge badge-warning badge-sm"
-  defp route_state_badge_class(%{status: "unknown"}), do: "badge badge-error badge-sm"
-  defp route_state_badge_class(_route_state), do: "badge badge-neutral badge-sm"
-
-  defp form_field_errors(%Phoenix.HTML.Form{source: %{errors: errors}}, field)
-       when is_list(errors) do
-    translate_errors(errors, field)
-  end
-
-  defp form_field_errors(_form, _field), do: []
 
   defp embed_script_snippet(tenant_public_id, token \\ "YOUR_WIDGET_TOKEN") do
     src = AgenticAssistantPlatformVeWeb.Endpoint.url() <> "/widget/v1/embed.js"
@@ -1012,211 +867,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
       </section>
 
       <section
-        id="llm-routing"
-        class="border-b border-base-300 pb-8"
-        aria-labelledby="llm-routing-title"
-      >
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 id="llm-routing-title" class="font-semibold">LLM routing</h2>
-            <p class="text-sm text-base-content/60">
-              Configure model route order, retry behavior, provider policy, and workflow budgets.
-            </p>
-          </div>
-          <div class="badge badge-outline">
-            {length(@widget_settings.live_llm_routes || [])} ordered routes
-          </div>
-        </div>
-
-        <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <.form
-            :let={f}
-            for={@widget_form}
-            phx-submit="update_llm_routing"
-            class="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
-          >
-            <.input
-              field={f[:llm_mode]}
-              type="select"
-              label="Response mode"
-              options={widget_llm_mode_options()}
-            />
-            <div class="rounded-lg border border-base-300 bg-base-200/50 p-3">
-              <p class="text-xs font-semibold uppercase text-base-content/60">Workflow</p>
-              <p class="mt-1 text-sm font-medium">Planned answer</p>
-            </div>
-            <.input
-              field={f[:prompt_budget_mode]}
-              type="select"
-              label="Context budget"
-              options={widget_prompt_budget_options()}
-            />
-            <div>
-              <.input
-                field={f[:live_llm_daily_attempt_limit]}
-                type="number"
-                label={WidgetSettings.live_llm_daily_attempt_limit_label()}
-                min="1"
-                max="1000"
-                step="1"
-              />
-              <p class="mt-1 text-xs leading-5 text-base-content/60">
-                {WidgetSettings.live_llm_daily_attempt_limit_help()}
-              </p>
-            </div>
-            <.input
-              field={f[:planner_reasoning_effort]}
-              type="select"
-              label="Planner reasoning"
-              options={widget_reasoning_effort_options()}
-            />
-            <.input
-              field={f[:final_answer_reasoning_min_effort]}
-              type="select"
-              label="Final min reasoning"
-              options={widget_reasoning_effort_options()}
-            />
-            <.input
-              field={f[:final_answer_reasoning_max_effort]}
-              type="select"
-              label="Final max reasoning"
-              options={widget_reasoning_effort_options()}
-            />
-            <.input
-              field={f[:openrouter_provider_strategy]}
-              type="select"
-              label="OpenRouter provider policy"
-              options={widget_openrouter_provider_strategy_options()}
-            />
-            <.input
-              field={f[:llm_response_retry_budget]}
-              type="select"
-              label="LLM retry budget"
-              options={widget_llm_response_retry_budget_options()}
-            />
-            <label class="fieldset mb-2 md:col-span-2">
-              <% route_errors = form_field_errors(f, :live_llm_routes) %>
-              <span class="label mb-1">Ordered LLM routes</span>
-              <textarea
-                name="widget[live_llm_routes]"
-                class={[
-                  "textarea min-h-28 w-full font-mono text-xs",
-                  route_errors != [] && "textarea-error"
-                ]}
-                maxlength="800"
-              >{@widget_routes_text}</textarea>
-              <span class="mt-1 text-xs text-base-content/60">
-                One explicit route id per line. First route is primary; later routes run only after the previous route exhausts its retry budget.
-              </span>
-              <div
-                :if={@widget_route_cleanup_states != []}
-                class="mt-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm"
-              >
-                <div class="flex gap-2">
-                  <.icon name="hero-exclamation-triangle" class="mt-0.5 size-5 text-warning" />
-                  <div class="min-w-0">
-                    <p class="font-medium text-warning-content">
-                      Some selected routes are no longer tenant-selectable.
-                    </p>
-                    <p class="mt-1 text-xs text-base-content/70">
-                      Cleanup removes these routes; saving will reject them until they are replaced with globally admitted OpenRouter models.
-                    </p>
-                    <ul class="mt-2 grid gap-1">
-                      <li
-                        :for={route_state <- @widget_route_cleanup_states}
-                        class="flex flex-wrap items-center gap-2"
-                      >
-                        <code class="rounded bg-base-100 px-1.5 py-0.5 text-xs">
-                          {route_state.route_id}
-                        </code>
-                        <span class={route_state_badge_class(route_state)}>
-                          {route_state.status}
-                        </span>
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-              <p :for={msg <- route_errors} class="mt-1.5 flex items-center gap-2 text-sm text-error">
-                <.icon name="hero-exclamation-circle" class="size-5" />
-                {msg}
-              </p>
-            </label>
-            <label class="fieldset mb-2 md:col-span-2">
-              <span class="label mb-1">Known route ids</span>
-              <select class="select w-full font-mono text-xs" disabled>
-                <option :for={{label, route_id} <- widget_live_llm_route_options()} value={route_id}>
-                  {label} - {route_id}
-                </option>
-              </select>
-              <span class="mt-1 text-xs text-base-content/60">
-                Global model admission and default ordering are managed on
-                <.link navigate={~p"/admin/runtime/models"} class="link link-hover">
-                  OpenRouter Models
-                </.link>
-                .
-              </span>
-            </label>
-            <div class="flex md:col-span-2">
-              <button type="submit" class="btn btn-primary btn-sm w-full sm:w-auto">
-                Save LLM routing
-              </button>
-            </div>
-          </.form>
-
-          <div class="rounded-lg border border-base-300 bg-base-200/60 p-4">
-            <h3 class="font-semibold">Effective assistant workflow</h3>
-            <dl class="mt-3 grid gap-2 text-sm">
-              <div>
-                <dt class="text-base-content/60">Planner</dt>
-                <dd class="font-medium">
-                  {if @assistant_runtime_summary.planner, do: "Enabled", else: "Disabled"}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Reasoning</dt>
-                <dd class="font-medium">
-                  {@widget_settings.planner_reasoning_effort} planner · {@widget_settings.final_answer_reasoning_min_effort}-{@widget_settings.final_answer_reasoning_max_effort} final
-                </dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Tools</dt>
-                <dd class="font-medium">
-                  {if @assistant_runtime_summary.tools, do: "Enabled", else: "Disabled"}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Context budget</dt>
-                <dd class="font-medium">{@effective_prompt_budget_mode}</dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Ordered routes</dt>
-                <dd class="font-medium">{length(@widget_settings.live_llm_routes || [])}</dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">LLM retry budget</dt>
-                <dd class="font-medium">{@widget_settings.llm_response_retry_budget}</dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Daily live cap</dt>
-                <dd class="font-medium">
-                  {@widget_settings.live_llm_daily_attempt_limit} OpenRouter attempts / UTC day
-                </dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Planner attempts</dt>
-                <dd class="font-medium">3 fixed</dd>
-              </div>
-              <div>
-                <dt class="text-base-content/60">Tool retries</dt>
-                <dd class="font-medium">Evidence-gated</dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-      </section>
-
-      <section
         id="assistant-expertise"
         class="border-b border-base-300 pb-8"
         aria-labelledby="assistant-expertise-title"
@@ -1305,12 +955,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
             compatibility facts, and technical specs in catalog, RAG, or live facts.
           </div>
           <div
-            :if={@effective_prompt_preview.assistant_profile_warnings != []}
+            :if={@assistant_profile_warnings != []}
             class="md:col-span-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-base-content/80"
           >
             <h3 class="font-semibold">Profile quality hints</h3>
             <ul class="mt-2 list-disc space-y-1 pl-5">
-              <li :for={warning <- @effective_prompt_preview.assistant_profile_warnings}>
+              <li :for={warning <- @assistant_profile_warnings}>
                 {warning.message}
               </li>
             </ul>
@@ -1321,73 +971,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.SettingsLive do
             </button>
           </div>
         </.form>
-      </section>
-
-      <section id="effective-prompt-preview" aria-labelledby="effective-prompt-preview-title">
-        <div>
-          <h2 id="effective-prompt-preview-title" class="font-semibold">
-            Effective prompt preview
-          </h2>
-          <p class="text-sm text-base-content/60">
-            Stable model instructions only. Dynamic chat data stays redacted and is summarized separately.
-          </p>
-        </div>
-
-        <div class="mt-4 divide-y divide-base-300 overflow-hidden rounded-lg border border-base-300">
-          <details open class="bg-base-100 p-3">
-            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
-              Context assembler contract
-            </summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.context_assembler_contract}</pre>
-          </details>
-
-          <details open class="bg-base-100 p-3">
-            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
-              Planner contract
-            </summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_contract}</pre>
-          </details>
-
-          <details class="bg-base-100 p-3">
-            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
-              Planner tenant context
-              <span class="ml-2 text-xs font-normal text-base-content/60">
-                {preview_size(@effective_prompt_preview.planner_tenant_context_size)}
-              </span>
-            </summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.planner_tenant_context || "No planner tenant context while expertise is disabled or empty."}</pre>
-          </details>
-
-          <details open class="bg-base-100 p-3">
-            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
-              Final-answer contract
-            </summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.final_answer_contract}</pre>
-          </details>
-
-          <details class="bg-base-100 p-3">
-            <summary class="flex min-h-10 cursor-pointer items-center text-sm font-semibold">
-              Final-answer tenant expertise
-              <span class="ml-2 text-xs font-normal text-base-content/60">
-                {preview_size(@effective_prompt_preview.final_answer_tenant_expertise_size)}
-              </span>
-            </summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words text-xs leading-5 text-base-content/80">{@effective_prompt_preview.final_answer_tenant_expertise || "No tenant expertise while expertise is disabled or empty."}</pre>
-          </details>
-
-          <div class="bg-base-100 p-3">
-            <h3 class="text-sm font-semibold">Dynamic turn layers</h3>
-            <dl class="mt-3 grid gap-2 text-xs md:grid-cols-2">
-              <div
-                :for={layer <- @effective_prompt_preview.dynamic_layers}
-                class="rounded-md border border-base-300 bg-base-200/40 p-2"
-              >
-                <dt class="font-semibold">{layer.name}</dt>
-                <dd class="mt-1 text-base-content/70">{layer.description}</dd>
-              </div>
-            </dl>
-          </div>
-        </div>
       </section>
     </Layouts.app>
     """

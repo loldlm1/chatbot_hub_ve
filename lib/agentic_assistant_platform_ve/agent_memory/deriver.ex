@@ -3,23 +3,21 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Deriver do
   Runs specialist LLM attempts that derive candidate AgentMemory products.
   """
 
-  alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryDerivationContract
   alias AgenticAssistantPlatformVe.AgentMemory.Prompts.MemoryDeriver
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttemptRunner
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentMemory.Telemetry, as: MemoryTelemetry
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
   alias AgenticAssistantPlatformVe.Tenants.Scope
-
-  @default_max_events 24
-  @default_provider :fake
-  @default_model "fake:test"
 
   def derive(%Scope{} = scope, %MemorySession{} = memory_session, opts \\ []) do
     if enabled?(opts) do
-      do_derive(scope, memory_session, opts)
+      case opts[:lease] do
+        %AgenticAssistantPlatformVe.AgentRuntime.Lease{} -> do_derive(scope, memory_session, opts)
+        _ -> {:error, LLMError.new(:provider_unavailable, "Memory execution unavailable")}
+      end
     else
       emit_skip(scope, memory_session, "disabled")
       {:skip, :disabled}
@@ -31,14 +29,21 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Deriver do
   end
 
   defp do_derive(%Scope{} = scope, %MemorySession{} = memory_session, opts) do
-    with events when is_list(events) <-
-           AgentMemory.list_events(scope, memory_session, limit: max_events(opts)),
+    with {:ok, current} <-
+           AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution.context(opts[:lease]),
+         true <-
+           current.scope.tenant_id == scope.tenant_id and
+             current.memory_session.id == memory_session.id,
+         events when is_list(events) <- current.events,
          selected_events when selected_events != [] <- MemoryDeriver.select_events(events, opts),
          {:ok, request} <-
            MemoryDeriver.build_request(scope, memory_session, selected_events, opts),
          attempt_attrs <- attempt_attrs(selected_events, request) do
       run_attempt(scope, memory_session, attempt_attrs, request, opts)
     else
+      false ->
+        {:error, LLMError.new(:provider_unavailable, "Memory execution unavailable")}
+
       [] ->
         emit_skip(scope, memory_session, "no_events")
         {:skip, :no_events}
@@ -123,37 +128,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Deriver do
     }
   end
 
-  defp llm_opts(opts) do
-    base_opts = [
-      provider: Keyword.get(opts, :provider, config_value(:provider, @default_provider)),
-      model: Keyword.get(opts, :model, config_value(:model, @default_model)),
-      skip_model_catalog_validation: Keyword.get(opts, :skip_model_catalog_validation, true),
-      structured_outputs: true,
-      response_format: MemoryDerivationContract.response_format()
-    ]
-
-    base_opts
-    |> maybe_put_opt(:provider_module, Keyword.get(opts, :provider_module))
-    |> maybe_put_opt(:route_id, Keyword.get(opts, :route_id))
-    |> maybe_put_opt(:route_ids, Keyword.get(opts, :route_ids, config_value(:route_ids, [])))
-    |> maybe_put_opt(:models, Keyword.get(opts, :models))
-    |> maybe_put_opt(:provider_policy, Keyword.get(opts, :provider_policy))
-    |> maybe_put_opt(:reasoning_policy, Keyword.get(opts, :reasoning_policy))
-    |> maybe_put_opt(:reasoning, Keyword.get(opts, :reasoning))
-    |> maybe_put_opt(
-      :openrouter_provider_strategy,
-      Keyword.get(opts, :openrouter_provider_strategy)
-    )
-    |> maybe_put_opt(:timeout, Keyword.get(opts, :timeout))
-    |> maybe_put_opt(:max_attempts, Keyword.get(opts, :max_attempts))
-    |> maybe_put_opt(:llm_response_retry_budget, Keyword.get(opts, :llm_response_retry_budget))
-  end
-
-  defp max_events(opts) do
-    opts
-    |> Keyword.get(:max_events)
-    |> positive_integer(config_value(:max_events, @default_max_events))
-  end
+  defp llm_opts(opts), do: Keyword.take(opts, [:lease, :client])
 
   defp config_value(key, default) do
     :agentic_assistant_platform_ve
@@ -161,13 +136,6 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Deriver do
     |> Keyword.get(:derivation, [])
     |> Keyword.get(key, default)
   end
-
-  defp positive_integer(value, _default) when is_integer(value) and value > 0, do: value
-  defp positive_integer(_value, default), do: default
-
-  defp maybe_put_opt(opts, _key, nil), do: opts
-  defp maybe_put_opt(opts, _key, []), do: opts
-  defp maybe_put_opt(opts, key, value), do: Keyword.put(opts, key, value)
 
   defp emit_succeeded_attempt(scope, {:ok, attempt}, sanitized_output) do
     observation_count = length(List.wrap(sanitized_output["observations"]))

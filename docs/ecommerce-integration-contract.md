@@ -204,19 +204,16 @@ Validate postMessage origins and payload shape; parent page context affects
 layout/context only. Clean up listeners, timers, observers, abort controllers,
 pending network work and globals on teardown. No new widget runtime is implied.
 
-Internal admin is active-owner-only. Summary views show bounded safe identifiers,
-statuses, counters and hashes; diagnostics do not imply structural execution proof.
-Default views/copy/export never reconstruct raw prompts, transcripts, provider
-reasoning, tool payloads or credentials. Explicit prompt preview is owner-audited,
-bounded/redacted and accurately labels exact/current/unavailable evidence.
-Provider reasoning uses configured exclusion; hash-only attempt audit does not
-restore historical body capture. Safe internal return paths stay internal.
-
-Admin date filters allow 31 inclusive UTC days; compare at most three scoped
-attempts. Exports cap depth at eight, rows at 100 and bytes at 262,144; reject
-unsafe/ambiguous structures, never silently redact into misleading success or
-partially download. CSV is formula-safe. Record content-free action audit before
-sending. Summary, diagnostics and structural proof remain distinct labels.
+Internal admin is active-owner-only. Native summary views show bounded safe IDs,
+statuses, counters and nullable usage/cost with coverage. Scoped conversation and
+turn details expose retained redacted messages/summary on explicit expansion.
+Lease capabilities, credentials, raw prompts/provider bodies and private reasoning
+are excluded. Builder, prompt reconstruction, old attempt inspectors and exports
+are retired. Return paths remain restricted to the current tenant's admin routes.
+Admin analytics allow at most 31 inclusive UTC days; unknown costs cannot become
+zero or an unlabeled hypothetical estimate. Merchant trace access requires the
+future native Spree permission boundary; owner role alone grants no commerce
+mutation authority.
 
 The replacement runtime has a separate owner-controlled OpenRouter entitlement,
 disabled by default. Each tenant receives USD 10 per UTC calendar month when
@@ -236,8 +233,8 @@ Reconciliation uses the originating credential and fixed HTTPS generation lookup
 outside database transactions. It never resends inference or invents zero cost.
 Accounting JSON retains exact decimal values. SDK floating-point cost projections
 leave the reservation held until that lossless lookup supplies evidence.
-The previous check-before-send budget remains solely for legacy execution until
-its last caller is replaced; it cannot activate the new fallback route.
+Financial truth commits independently of retryable content-free usage projection.
+The legacy check-before-send budget and provider stack are removed.
 
 Widget abuse counters are shared in PostgreSQL behind a cheap local gate. Defaults
 are 10 starts per minute per IP/origin; message submissions are 10 per session,
@@ -251,16 +248,17 @@ trusted proxies, tenant ownership or session counter identities.
 | Data | Default retention |
 | --- | --- |
 | Recent redacted messages; stale-session expiry | 7 days |
-| Structured-output detail, provider-path events, attempt IO audit | 7 days |
-| Workflow state snapshots | 7 days |
 | Retrieval traces | 30 days |
 | Usage events, integration events | 90 days |
 
 Summaries/accepted safe memory, ratings, rollups and action audit have distinct
 storage/pruning policies; this table is not a promise that one worker deletes
 everything. Stale-session cleanup marks retained rows expired, not deleted.
-Short-retention cleanup must not delete safe summaries, usage rollups, LLM attempt
-metadata or action audit without a separately authorized retention change. Durable
+The coordinated 30-day message/tool/checkpoint/trace-copy policy is approved for
+the retention increment; the current seven-day chat default has not yet changed.
+Content-free native financial/usage/action audit and accepted safe memory have
+separate policies. Legacy attempt/snapshot audit tables and their pruners are retired.
+Short-retention cleanup must preserve financial liabilities and accepted safe memory. Durable
 AgentMemory without `expires_at` is preserved. No permanent full transcripts by
 default. Never log raw messages,
 prompts, credentials, provider/tool payloads or full request/response bodies.

@@ -59,9 +59,9 @@
 - Preserve exact decimal/null money and explicit `false`/zero facts. Storefront
   search remains chunks/keyword, query embeddings off, at most five public cards.
   Citation IDs never grant native cart/variant authority.
-- Execute supported compiled workflow assignments or return bounded unavailable;
-  static fallback is retired. Artifacts/models/browser inputs cannot grant scope,
-  tool authority, memory writes, approvals or runtime adoption.
+- Execute the immutable built-in native profile or return bounded unavailable.
+  The legacy runtime/builder is retired. Artifacts/models/browser inputs cannot
+  grant scope, tools, memory writes, approvals or provider activation.
 - Preserve all public widget paths, assets, attributes, global/postMessage names,
   storage keys, DOM hooks, API/SSE shapes and error codes. Validate origins and
   payloads; parent context cannot authorize private access. Clean up timers,

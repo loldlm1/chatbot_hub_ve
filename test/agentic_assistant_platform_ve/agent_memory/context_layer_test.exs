@@ -3,7 +3,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextLayerTest do
 
   alias AgenticAssistantPlatformVe.AgentMemory.ContextBudget
   alias AgenticAssistantPlatformVe.AgentMemory.ContextLayer
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
 
   test "layers redact content and strip unsafe source metadata" do
     assert {:ok, layer} =

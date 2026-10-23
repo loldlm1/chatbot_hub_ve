@@ -61,11 +61,6 @@ config :agentic_assistant_platform_ve,
 
 config :agentic_assistant_platform_ve, :provider_system_env_enabled, false
 
-config :agentic_assistant_platform_ve, :llm,
-  provider_pacing: [
-    enabled: false
-  ]
-
 config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Vault,
   key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 

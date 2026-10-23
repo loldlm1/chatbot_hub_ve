@@ -4,7 +4,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextBudget do
   """
 
   alias AgenticAssistantPlatformVe.AgentMemory.ContextLayer
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
 
   defstruct phase: :planner,
             target_tokens: 5_120,

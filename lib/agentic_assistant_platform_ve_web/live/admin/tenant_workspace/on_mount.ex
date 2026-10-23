@@ -57,12 +57,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.OnMount do
         href: ~p"/admin/tenants/#{tenant_id}/llm-operations"
       },
       %{
-        key: :workflows,
-        label: "Workflows",
-        icon: "hero-squares-2x2",
-        href: ~p"/admin/tenants/#{tenant_id}/workflows"
-      },
-      %{
         key: :knowledge,
         label: "Knowledge",
         icon: "hero-circle-stack",
@@ -88,7 +82,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.OnMount do
        do: :conversations
 
   defp section_for_action(action) when action in [:attempt, :llm_operations], do: :llm_operations
-  defp section_for_action(:workflows), do: :workflows
 
   defp section_for_action(action) when action in [:catalog, :catalog_product, :rag],
     do: :knowledge
@@ -106,9 +99,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.OnMount do
 
       String.contains?(path, "/llm-operations") or String.contains?(path, "/attempts/") ->
         :llm_operations
-
-      String.contains?(path, "/workflows") ->
-        :workflows
 
       String.contains?(path, "/knowledge/") ->
         :knowledge

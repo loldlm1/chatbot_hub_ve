@@ -1,14 +1,11 @@
 defmodule AgenticAssistantPlatformVe.Usage.Pricing do
   import Ecto.Query
 
-  alias AgenticAssistantPlatformVe.LLM.ModelCatalog
-  alias AgenticAssistantPlatformVe.LLM.OpenRouterCatalog
-  alias AgenticAssistantPlatformVe.LLM.OpenRouterModel
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Usage.PricingScenario
 
   @default_provider "openrouter"
-  @default_model "openai/gpt-oss-120b"
+  @default_model "unconfigured"
 
   def default_pricing do
     active_or_fallback(@default_provider, @default_model)
@@ -33,8 +30,13 @@ defmodule AgenticAssistantPlatformVe.Usage.Pricing do
       input_tokens: nonnegative(input_tokens),
       output_tokens: nonnegative(output_tokens),
       estimated_cost_micros:
-        cost_micros(nonnegative(input_tokens), pricing["input_micros_per_million"]) +
-          cost_micros(nonnegative(output_tokens), pricing["output_micros_per_million"]),
+        if(
+          is_integer(pricing["input_micros_per_million"]) and
+            is_integer(pricing["output_micros_per_million"]),
+          do:
+            cost_micros(nonnegative(input_tokens), pricing["input_micros_per_million"]) +
+              cost_micros(nonnegative(output_tokens), pricing["output_micros_per_million"])
+        ),
       pricing: pricing
     }
   end
@@ -79,49 +81,7 @@ defmodule AgenticAssistantPlatformVe.Usage.Pricing do
     }
   end
 
-  defp fallback_pricing(provider, model) do
-    provider = provider_string(provider)
-
-    case ModelCatalog.fetch(model) do
-      {:ok, model_record} ->
-        %{
-          "source" => "model_catalog",
-          "scenario_id" => nil,
-          "scenario_name" => nil,
-          "provider" => provider,
-          "model" => model,
-          "currency" => "USD",
-          "input_micros_per_million" => model_record.prompt_micros_per_million,
-          "output_micros_per_million" => model_record.completion_micros_per_million,
-          "margin_benefit_percent" => 50
-        }
-
-      {:error, _error} ->
-        open_router_catalog_pricing(provider, model) || missing_pricing(provider, model)
-    end
-  end
-
-  defp open_router_catalog_pricing(provider, model) do
-    case OpenRouterCatalog.fetch_model_by_model_id(model) do
-      {:ok, %OpenRouterModel{status: "validated", enabled: true} = model_record} ->
-        %{
-          "source" => "open_router_catalog",
-          "scenario_id" => nil,
-          "scenario_name" => nil,
-          "provider" => provider,
-          "model" => model_record.model_id,
-          "currency" => model_record.currency || "USD",
-          "input_micros_per_million" => model_record.prompt_micros_per_million || 0,
-          "output_micros_per_million" => model_record.completion_micros_per_million || 0,
-          "margin_benefit_percent" => 50
-        }
-
-      _reason ->
-        nil
-    end
-  rescue
-    DBConnection.OwnershipError -> nil
-  end
+  defp fallback_pricing(provider, model), do: missing_pricing(provider_string(provider), model)
 
   defp missing_pricing(provider, model) do
     %{
@@ -131,8 +91,8 @@ defmodule AgenticAssistantPlatformVe.Usage.Pricing do
       "provider" => provider,
       "model" => model,
       "currency" => "USD",
-      "input_micros_per_million" => 0,
-      "output_micros_per_million" => 0,
+      "input_micros_per_million" => nil,
+      "output_micros_per_million" => nil,
       "margin_benefit_percent" => 50
     }
   end

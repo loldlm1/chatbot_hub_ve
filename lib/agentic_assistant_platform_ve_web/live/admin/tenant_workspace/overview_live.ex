@@ -222,8 +222,11 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.OverviewLive do
   defp section_path(tenant_id, :settings), do: ~p"/admin/tenants/#{tenant_id}/settings"
   defp section_path(tenant_id, _section), do: ~p"/admin/tenants/#{tenant_id}"
 
-  defp issue_path(tenant_id, %{type: :llm_attempt, id: attempt_id}),
-    do: ~p"/admin/tenants/#{tenant_id}/attempts/#{attempt_id}"
+  defp issue_path(tenant_id, %{type: :native_dispatch, turn_public_id: id}) when is_binary(id),
+    do: ~p"/admin/tenants/#{tenant_id}/turns/#{id}"
+
+  defp issue_path(tenant_id, %{type: :native_dispatch}),
+    do: ~p"/admin/tenants/#{tenant_id}/llm-operations"
 
   defp issue_path(tenant_id, %{type: :sync_run}),
     do: ~p"/admin/tenants/#{tenant_id}/integrations/sync-runs"

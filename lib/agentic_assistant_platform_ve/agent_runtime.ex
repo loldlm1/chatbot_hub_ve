@@ -105,6 +105,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
       cancel_tree!(run, "cancelled")
       Repo.get!(Run, run.id, log: false)
     end)
+    |> notify_terminal()
   end
 
   @doc false
@@ -117,6 +118,10 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
       [set: [status: status, lease_token: nil, lease_until: nil], inc: [fence: 1]],
       log: false
     )
+
+    run
+    |> Repo.reload!(log: false)
+    |> AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.project_terminal!()
   end
 
   @doc false
@@ -162,7 +167,15 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime do
         lease_until: nil
       })
     end)
+    |> notify_terminal()
   end
+
+  defp notify_terminal({:ok, run} = result) do
+    AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.notify_terminal(run)
+    result
+  end
+
+  defp notify_terminal(error), do: error
 
   def pause(%Lease{} = lease, "awaiting_approval") do
     Admission.with_lease(lease, fn run, now ->

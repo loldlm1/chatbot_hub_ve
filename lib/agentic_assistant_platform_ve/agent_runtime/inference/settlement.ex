@@ -16,6 +16,43 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Settlement do
 
   @outcomes ~w(completed quota unavailable timeout authentication permission ineligible cancelled incomplete)a
 
+  @doc "Stores only provider-reported numeric usage, never payloads or private reasoning."
+  def observe_usage(%Permit{} = permit, usage) when is_map(usage) do
+    Admission.transaction(fn _ ->
+      dispatch = Router.owned!(permit)
+
+      unless dispatch.status in ["in_flight", "unknown", "finished"],
+        do: Repo.rollback(:dispatch_not_sent)
+
+      attrs =
+        for {field, aliases} <- [
+              input_tokens: [:input_tokens, "input_tokens", :prompt_tokens, "prompt_tokens"],
+              output_tokens: [
+                :output_tokens,
+                "output_tokens",
+                :completion_tokens,
+                "completion_tokens"
+              ]
+            ],
+            value =
+              Enum.find_value(aliases, fn key ->
+                case Map.get(usage, key) do
+                  n when is_integer(n) and n >= 0 and n <= 2_147_483_647 -> {:present, n}
+                  _ -> nil
+                end
+              end),
+            do: {field, elem(value, 1)}
+
+      dispatch =
+        if attrs == [],
+          do: dispatch,
+          else: update!(dispatch, Keyword.put(attrs, :usage_source, "provider_reported"))
+
+      record_usage!(dispatch)
+      dispatch
+    end)
+  end
+
   def observe(%Permit{} = permit, generation_id, cost) do
     Admission.transaction(fn _ ->
       dispatch = Router.owned!(permit)
@@ -47,12 +84,13 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Settlement do
           else: dispatch
 
       ReconciliationWorker.enqueue!(dispatch)
+      record_usage!(dispatch)
       dispatch
     end)
   end
 
   def close(%Permit{} = permit, outcome) when outcome in @outcomes do
-    Admission.transaction(fn _ ->
+    Admission.transaction(fn now ->
       dispatch = Router.owned!(permit)
       if dispatch.status == "prepared", do: Repo.rollback(:dispatch_not_sent)
 
@@ -63,14 +101,32 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Settlement do
             else: "unknown"
 
         outcome = if dispatch.outcome == "ineligible", do: "ineligible", else: to_string(outcome)
-        dispatch = update!(dispatch, status: status, outcome: outcome)
+
+        dispatch =
+          update!(dispatch,
+            status: status,
+            outcome: outcome,
+            finished_at: now,
+            latency_ms:
+              if(dispatch.sent_at, do: max(DateTime.diff(now, dispatch.sent_at, :millisecond), 0))
+          )
+
         ReconciliationWorker.enqueue!(dispatch)
+        record_usage!(dispatch)
         dispatch
       else
+        record_usage!(dispatch)
         dispatch
       end
     end)
   end
+
+  @doc false
+  def record_usage!(dispatch),
+    do:
+      AgenticAssistantPlatformVe.AgentRuntime.Inference.DispatchProjectionWorker.enqueue!(
+        dispatch
+      )
 
   def release_unsent(%Permit{} = permit) do
     Admission.transaction(fn _ ->
@@ -107,9 +163,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Settlement do
       else
         outcome = if dispatch.outcome == "ineligible", do: "ineligible", else: "timeout"
 
-        dispatch
-        |> update!(status: "unknown", outcome: outcome)
-        |> ReconciliationWorker.enqueue!()
+        updated = update!(dispatch, status: "unknown", outcome: outcome)
+        ReconciliationWorker.enqueue!(updated)
+        record_usage!(updated)
       end
     end)
 

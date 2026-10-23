@@ -9,6 +9,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
     Dispatch,
     Pricing,
     ProfileProof,
+    ProofRuns,
     ProviderConnection,
     Settlement
   }
@@ -46,11 +47,11 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
 
       last = List.last(sent)
       provider = choose!(root, last)
-      connection = connection!(lease.scope, provider, run.profile, now)
+      connection = connection!(lease.scope, provider, run, now)
       selection = connection.selections[run.profile]
       ceiling = if run.profile == "admin", do: 64_000, else: 16_000
 
-      unless input + output <= min(ceiling, selection["context_window"]),
+      unless input <= ceiling and input + output <= selection["context_window"],
         do: Repo.rollback(:context_limit)
 
       quote = quote!(provider, selection["model"], input, output)
@@ -150,7 +151,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
         if root.selected_provider && root.selected_provider != dispatch.provider,
           do: Repo.rollback(:provider_route_changed)
 
-        connection = connection!(lease.scope, dispatch.provider, run.profile, now)
+        connection = connection!(lease.scope, dispatch.provider, run, now)
 
         unless connection.id == dispatch.connection_id and
                  connection.auth_version == dispatch.auth_version and
@@ -178,7 +179,20 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
 
         if sent >= 2, do: Repo.rollback(:retry_exhausted)
         Admission.consume!(run, :provider_calls)
-        update!(dispatch, status: "in_flight", attempt: sent + 1, request_digest: hash(body))
+
+        sent_dispatch =
+          update!(dispatch,
+            status: "in_flight",
+            attempt: sent + 1,
+            request_digest: hash(body),
+            sent_at: now
+          )
+
+        AgenticAssistantPlatformVe.AgentRuntime.Inference.DispatchProjectionWorker.enqueue!(
+          sent_dispatch
+        )
+
+        sent_dispatch
       end)
 
     case result do
@@ -227,15 +241,23 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
     root.selected_provider || if(last.provider == "openai", do: "openrouter", else: last.provider)
   end
 
-  defp connection!(scope, provider, profile, now) do
+  defp connection!(scope, provider, run, now) do
     query = Scope.owned_query(ProviderConnection, scope)
 
     connection =
       Repo.one(from(c in query, where: c.provider == ^provider, lock: "FOR SHARE"), log: false)
 
-    unless connection && connection.status == "ready" && connection.encrypted_credentials &&
-             is_nil(connection.refresh_lease) && ProfileProof.valid?(connection, profile),
+    unless connection && connection.status in ["ready", "pending_proof"] &&
+             connection.encrypted_credentials &&
+             is_nil(connection.refresh_lease),
            do: Repo.rollback(:provider_unverified)
+
+    if run.purpose == "proof" do
+      ProofRuns.authorize!(run, connection, now)
+    else
+      unless connection.status == "ready" and ProfileProof.valid?(connection, run.profile),
+        do: Repo.rollback(:provider_unverified)
+    end
 
     if connection.auth_mode == "oauth" and
          (is_nil(connection.expires_at) or DateTime.compare(connection.expires_at, now) != :gt),

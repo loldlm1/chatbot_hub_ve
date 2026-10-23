@@ -82,7 +82,17 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.EconomicsLive.Index do
 
   defp assign_workspace(socket, attrs) do
     attrs = normalize_workspace_attrs(attrs)
-    calculator = Usage.calculator(attrs)
+
+    pricing = %{
+      "source" => "manual",
+      "provider" => attrs["provider"],
+      "model" => attrs["model"],
+      "currency" => attrs["currency"],
+      "input_micros_per_million" => EconomicsCalculator.input_micros(attrs),
+      "output_micros_per_million" => EconomicsCalculator.output_micros(attrs)
+    }
+
+    calculator = Usage.calculator(attrs, pricing: pricing)
 
     socket
     |> assign(:workspace_attrs, attrs)
@@ -92,9 +102,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.EconomicsLive.Index do
 
   defp default_scenario do
     Usage.list_pricing_scenarios()
-    |> Enum.find(
-      &(&1.active and &1.provider == "openrouter" and &1.model == "openai/gpt-oss-120b")
-    )
+    |> Enum.find(& &1.active)
   end
 
   defp default_workspace_attrs(pricing) do
@@ -277,7 +285,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.EconomicsLive.Index do
           <div class="mb-4">
             <h2 id="observed-baseline-title" class="font-semibold">Observed baseline</h2>
             <p class="text-sm text-base-content/60">
-              Whole completed visible turns across the platform.
+              Completed native turns in the last 31 UTC days. Missing observations stay unavailable.
             </p>
           </div>
           <dl class="grid gap-3 sm:grid-cols-2">
@@ -294,9 +302,11 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.EconomicsLive.Index do
               </dd>
             </div>
             <div>
-              <dt class="text-xs font-semibold uppercase text-base-content/60">Compactions</dt>
+              <dt class="text-xs font-semibold uppercase text-base-content/60">
+                Turns with incurred work
+              </dt>
               <dd class="mt-1 text-xl font-semibold">
-                {@calculator.baseline.compaction_request_count}
+                {@calculator.baseline.incurred_message_count}
               </dd>
             </div>
             <div>

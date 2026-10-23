@@ -55,7 +55,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.LLMOperationsLive 
     >
       <.page_header
         title="LLM operations"
-        subtitle={"#{@tenant.name} · scoped reliability, cost, tokens, routes, models, phases, and diagnoses"}
+        subtitle={"#{@tenant.name} · native provider sends, usage coverage and latency"}
         back={~p"/admin/tenants/#{@tenant.id}"}
       >
         <:metadata :if={@analytics}>
@@ -73,7 +73,6 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.LLMOperationsLive 
         filter_errors={@filter_errors}
         reset_path={~p"/admin/tenants/#{@tenant.id}/llm-operations"}
         return_to={analytics_path(@tenant.id, @filters)}
-        export_path={analytics_export_path(@tenant.id, @filters)}
       />
     </Layouts.app>
     """
@@ -88,7 +87,4 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.TenantWorkspace.LLMOperationsLive 
 
   defp analytics_path(tenant_id, filters),
     do: ~p"/admin/tenants/#{tenant_id}/llm-operations?#{Filters.to_query_params(filters)}"
-
-  defp analytics_export_path(tenant_id, filters),
-    do: ~p"/admin/tenants/#{tenant_id}/exports/analytics?#{Filters.to_query_params(filters)}"
 end

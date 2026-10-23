@@ -13,6 +13,110 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFactsTest do
 
   setup :verify_on_exit!
 
+  test "runtime enrichment keeps connection identities distinct for the same external ID" do
+    scope = scope_fixture()
+
+    a =
+      connection_setting_fixture(scope,
+        source_store_id: "first",
+        raw_credential: "PRIVATE-FIRST-SYNTHETIC-TOKEN"
+      )
+
+    b =
+      connection_setting_fixture(scope,
+        source_store_id: "second",
+        raw_credential: "PRIVATE-SECOND-SYNTHETIC-TOKEN"
+      )
+
+    for {setting, name} <- [{a, "Zapatos rojos A"}, {b, "Zapatos rojos B"}] do
+      {:ok, {:inserted, _}} =
+        Catalog.upsert_product(scope, setting, ecommerce_product(external_id: "same", name: name),
+          enqueue_chunk_index?: false
+        )
+    end
+
+    {:ok, context} =
+      RAG.retrieve_products(scope, "zapatos rojos", use_chunks: true, use_embeddings: false)
+
+    assert length(context.results) == 2
+
+    expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :live_facts, 2, fn connection,
+                                                                                 products,
+                                                                                 _ ->
+      assert [%{external_id: "same"}] = products
+
+      case connection.metadata.connection_setting_id do
+        id when id == a.id ->
+          assert connection.token == "PRIVATE-FIRST-SYNTHETIC-TOKEN"
+
+          {:ok,
+           [
+             %LiveFact{
+               external_id: "same",
+               updated_at: ~U[2026-10-23 00:00:00Z],
+               price: "0.00",
+               currency: "USD",
+               in_stock: false,
+               available: false,
+               purchasable: false
+             }
+           ]}
+
+        id when id == b.id ->
+          assert connection.token == "PRIVATE-SECOND-SYNTHETIC-TOKEN"
+
+          {:ok,
+           [
+             %LiveFact{
+               external_id: "same",
+               updated_at: ~U[2026-10-23 00:00:00Z],
+               price: nil,
+               currency: "USD",
+               in_stock: true
+             }
+           ]}
+      end
+    end)
+
+    assert {:ok, enriched} = LiveFacts.enrich_retrieved(scope, context)
+    assert enriched.live_facts_status == "succeeded"
+    by_store = Map.new(enriched.citations, &{&1.source_store_id, &1})
+    assert by_store["first"].price == "0.00"
+    assert by_store["first"].in_stock == false
+    assert by_store["second"].price == nil
+    assert by_store["second"].in_stock == true
+  end
+
+  test "runtime enrichment rejects foreign input before credential lookup or HTTP" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope)
+
+    {:ok, {:inserted, _}} =
+      Catalog.upsert_product(scope, setting, ecommerce_product(name: "Zapatos rojos"),
+        enqueue_chunk_index?: false
+      )
+
+    {:ok, context} = RAG.retrieve_products(scope, "zapatos rojos", use_embeddings: false)
+
+    assert {:error, :evidence_scope_unavailable} =
+             LiveFacts.enrich_retrieved(scope_fixture(), context)
+  end
+
+  test "runtime enrichment denies HTTP source endpoints before sending sensitive data" do
+    scope = scope_fixture()
+    setting = connection_setting_fixture(scope, base_url: "http://insecure.example.com")
+
+    {:ok, {:inserted, _}} =
+      Catalog.upsert_product(scope, setting, ecommerce_product(name: "Zapatos rojos"),
+        enqueue_chunk_index?: false
+      )
+
+    {:ok, context} = RAG.retrieve_products(scope, "zapatos rojos", use_embeddings: false)
+    assert {:ok, enriched} = LiveFacts.enrich_retrieved(scope, context)
+    assert enriched.live_facts_status == "failed"
+    assert hd(enriched.citations).facts_source == "catalog"
+  end
+
   test "enrich/5 merges live facts into citations with an explicit runtime token" do
     scope = scope_fixture()
     setting = connection_setting_fixture(scope)

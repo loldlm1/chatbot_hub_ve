@@ -54,11 +54,36 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryDerivationContr
     %{
       "type" => "json_schema",
       "json_schema" => %{
-        "name" => @schema_name,
+        "name" => "agent_memory_derivation_v1",
         "strict" => true,
-        "schema" => schema()
+        "schema" => wire_schema()
       }
     }
+  end
+
+  # Domain identifiers and parser hashes remain stable. The strict wire shape
+  # declares only each category's meaningful fields and makes optional ranges
+  # explicitly nullable, so both provider renderers preserve the same contract.
+  def wire_schema do
+    schema()
+    |> Map.update!("properties", fn categories ->
+      Map.new(categories, fn {category, array} ->
+        item = array["items"]
+        ranges = ~w(source_start_sequence source_end_sequence)
+        properties = Map.take(item["properties"], item["required"] ++ ranges)
+
+        properties =
+          Enum.reduce(ranges, properties, fn key, acc ->
+            Map.update!(acc, key, &Map.put(&1, "type", ["integer", "null"]))
+          end)
+
+        item =
+          item |> Map.put("properties", properties) |> Map.put("required", Map.keys(properties))
+
+        {category, Map.put(array, "items", item)}
+      end)
+    end)
+    |> then(fn root -> Map.put(root, "required", Map.keys(root["properties"])) end)
   end
 
   def schema do

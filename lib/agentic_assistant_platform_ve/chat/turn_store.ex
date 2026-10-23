@@ -16,7 +16,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
   alias AgenticAssistantPlatformVe.Chat.SessionStore
   alias AgenticAssistantPlatformVe.Chat.Turn
   alias AgenticAssistantPlatformVe.Chat.TurnLifecycle
-  alias AgenticAssistantPlatformVe.Chat.Workers.TurnWorker
+  alias AgenticAssistantPlatformVe.AgentRuntime.{Admission, TurnExecution}
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
   alias AgenticAssistantPlatformVe.Usage
@@ -53,66 +53,63 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
 
   def start(%RuntimeScope{}, _session_public_id, _content, _attrs), do: {:error, :not_found}
 
-  def retry(%Scope{} = scope, session_public_id, turn_public_id)
-      when is_binary(session_public_id) and is_binary(turn_public_id) do
-    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
-         %Turn{} = turn <- get_by_public_id(scope, session, turn_public_id),
-         {:ok, turn} <- TurnLifecycle.requeue_failed(scope, turn),
-         {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
-      {:ok, turn}
-    else
-      nil -> {:error, :not_found}
-      {:error, _reason} = error -> error
+  def retry(scope, session_public_id, turn_public_id)
+      when (is_struct(scope, Scope) or is_struct(scope, RuntimeScope)) and
+             is_binary(session_public_id) and is_binary(turn_public_id) do
+    Admission.transaction(fn now ->
+      TurnExecution.lock_scope!(scope)
+
+      with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
+           %Turn{} = found <- get_by_public_id(scope, session, turn_public_id) do
+        turn = TurnExecution.lock_turn!(scope, found.id)
+        unless turn.status in ["failed", "cancelled"], do: Repo.rollback(:turn_not_retryable)
+        TurnExecution.cancel_binding!(turn)
+
+        case TurnLifecycle.requeue_failed(scope, Repo.reload!(turn)) do
+          {:ok, turn} ->
+            TurnExecution.enqueue!(scope, turn.id, now)
+            turn
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      else
+        _ -> Repo.rollback(:not_found)
+      end
+    end)
+  end
+
+  def retry(_, _, _), do: {:error, :not_found}
+
+  def request_cancellation(scope, session_public_id, turn_public_id)
+      when (is_struct(scope, Scope) or is_struct(scope, RuntimeScope)) and
+             is_binary(session_public_id) and is_binary(turn_public_id) do
+    Admission.transaction(fn _now ->
+      TurnExecution.lock_scope!(scope)
+
+      with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
+           %Turn{} = found <- get_by_public_id(scope, session, turn_public_id) do
+        turn = TurnExecution.lock_turn!(scope, found.id)
+
+        case TurnLifecycle.request_cancellation(scope, turn, source: "widget") do
+          {:ok, requested, transition} ->
+            TurnExecution.cancel_binding!(requested)
+            {TurnLifecycle.preload(Repo.reload!(requested)), transition}
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      else
+        _ -> Repo.rollback(:not_found)
+      end
+    end)
+    |> case do
+      {:ok, {turn, transition}} -> {:ok, turn, transition}
+      error -> error
     end
   end
 
-  def retry(%Scope{}, _session_public_id, _turn_public_id), do: {:error, :not_found}
-
-  def retry(%RuntimeScope{} = scope, session_public_id, turn_public_id)
-      when is_binary(session_public_id) and is_binary(turn_public_id) do
-    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
-         %Turn{} = turn <- get_by_public_id(scope, session, turn_public_id),
-         {:ok, turn} <- TurnLifecycle.requeue_failed(scope, turn) do
-      {:ok, turn}
-    else
-      nil -> {:error, :not_found}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def retry(%RuntimeScope{}, _session_public_id, _turn_public_id), do: {:error, :not_found}
-
-  def request_cancellation(%Scope{} = scope, session_public_id, turn_public_id)
-      when is_binary(session_public_id) and is_binary(turn_public_id) do
-    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
-         %Turn{} = turn <- get_by_public_id(scope, session, turn_public_id),
-         {:ok, turn, transition} <-
-           TurnLifecycle.request_cancellation(scope, turn, source: "widget") do
-      {:ok, turn, transition}
-    else
-      nil -> {:error, :not_found}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def request_cancellation(%Scope{}, _session_public_id, _turn_public_id),
-    do: {:error, :not_found}
-
-  def request_cancellation(%RuntimeScope{} = scope, session_public_id, turn_public_id)
-      when is_binary(session_public_id) and is_binary(turn_public_id) do
-    with %Session{} = session <- SessionStore.get_by_public_id(scope, session_public_id),
-         %Turn{} = turn <- get_by_public_id(scope, session, turn_public_id),
-         {:ok, turn, transition} <-
-           TurnLifecycle.request_cancellation(scope, turn, source: "widget") do
-      {:ok, turn, transition}
-    else
-      nil -> {:error, :not_found}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def request_cancellation(%RuntimeScope{}, _session_public_id, _turn_public_id),
-    do: {:error, :not_found}
+  def request_cancellation(_, _, _), do: {:error, :not_found}
 
   def get(%Scope{} = scope, id) when is_integer(id) do
     Turn
@@ -191,7 +188,9 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
          client_turn_id,
          attrs
        ) do
-    Repo.transaction(fn ->
+    Admission.transaction(fn admission_now ->
+      TurnExecution.lock_scope!(scope)
+
       session =
         Session
         |> where([candidate], candidate.id == ^session.id)
@@ -241,6 +240,9 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
                      expires_at: SessionStore.expires_at(now)
                    })
                    |> Repo.update() do
+              if enqueue_turn?(scope, attrs),
+                do: TurnExecution.enqueue!(scope, turn.id, admission_now)
+
               {:created, TurnLifecycle.preload(turn), session, user_message}
             else
               {:error, reason} -> Repo.rollback(reason)
@@ -257,13 +259,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
       {:ok, {:created, turn, _session, user_message}} ->
         _ignored = record_message(scope, user_message)
 
-        if enqueue_turn?(scope, attrs) == false do
-          {:ok, %{turn: turn, created?: true}}
-        else
-          with {:ok, _job} <- TurnWorker.enqueue(scope.tenant_id, turn.id) do
-            {:ok, %{turn: turn, created?: true}}
-          end
-        end
+        {:ok, %{turn: turn, created?: true}}
 
       {:error, reason} ->
         {:error, reason}
@@ -338,7 +334,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
   defp record_message(%RuntimeScope{}, %Message{}), do: :ok
 
   defp enqueue_turn?(%Scope{}, attrs), do: fetch_attr(attrs, :enqueue?, true)
-  defp enqueue_turn?(%RuntimeScope{}, _attrs), do: false
+  defp enqueue_turn?(%RuntimeScope{}, attrs), do: fetch_attr(attrs, :enqueue?, true)
 
   defp where_runtime_scope(query, %RuntimeScope{scope_type: "tenant"} = scope) do
     tenant_id = scope.tenant_id

@@ -134,6 +134,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ChatModel do
     |> Keyword.take([
       :tools,
       :tool_choice,
+      :response_format,
       :test_owner,
       :test_events,
       :exact_body,

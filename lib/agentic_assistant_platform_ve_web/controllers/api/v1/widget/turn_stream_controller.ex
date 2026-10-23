@@ -5,8 +5,8 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V1.Widget.TurnStreamController do
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.ToolActivity
   alias AgenticAssistantPlatformVe.Chat.Turn
-  alias AgenticAssistantPlatformVe.LLM.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.LLM.StreamEvent
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
+  alias AgenticAssistantPlatformVe.Chat.StreamEvent
   alias AgenticAssistantPlatformVeWeb.Api.V1.Widget.ErrorHelpers
   alias AgenticAssistantPlatformVeWeb.Plugs.WidgetRateLimit
 

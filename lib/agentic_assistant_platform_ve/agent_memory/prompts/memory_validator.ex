@@ -6,12 +6,19 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Prompts.MemoryValidator do
   alias AgenticAssistantPlatformVe.AgentMemory.Contracts.MemoryValidationContract
   alias AgenticAssistantPlatformVe.AgentMemory.Event
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
-  alias AgenticAssistantPlatformVe.LLM.Message
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
-  alias AgenticAssistantPlatformVe.LLM.Request
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Message
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Request
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
   @default_max_output_tokens 900
+
+  def policy_hash do
+    :crypto.hash(
+      :sha256,
+      system_prompt() <> Jason.encode!(MemoryValidationContract.response_format())
+    )
+  end
 
   def build_request(
         %Scope{} = scope,

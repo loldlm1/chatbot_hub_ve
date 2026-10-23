@@ -16,12 +16,6 @@ defmodule AgenticAssistantPlatformVe.DataCase do
 
   use ExUnit.CaseTemplate
 
-  alias AgenticAssistantPlatformVe.AgenticWorkflowsFixtures
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-
-  @app :agentic_assistant_platform_ve
-  @runtime_config_key :agentic_workflow_runtime_adoption
-
   using do
     quote do
       alias AgenticAssistantPlatformVe.Repo
@@ -32,7 +26,6 @@ defmodule AgenticAssistantPlatformVe.DataCase do
       use Oban.Testing, repo: AgenticAssistantPlatformVe.Repo
       import AgenticAssistantPlatformVe.DataCase
       import AgenticAssistantPlatformVe.AccountsFixtures
-      import AgenticAssistantPlatformVe.AgenticWorkflowsFixtures
       import AgenticAssistantPlatformVe.ApiKeysFixtures
       import AgenticAssistantPlatformVe.ChatFixtures
       import AgenticAssistantPlatformVe.EcommerceFixtures
@@ -73,52 +66,5 @@ defmodule AgenticAssistantPlatformVe.DataCase do
         opts |> Keyword.get(String.to_existing_atom(key), key) |> to_string()
       end)
     end)
-  end
-
-  def enable_assignment_runtime!(scope, opts \\ []) do
-    {:ok, runtime_scope} = RuntimeScope.from_tenant_scope(scope)
-
-    workflow =
-      AgenticWorkflowsFixtures.workflow_fixture(runtime_scope, key: "planned_tool_answer")
-
-    version =
-      AgenticWorkflowsFixtures.runtime_safe_workflow_version_fixture(runtime_scope, workflow)
-
-    environment = Keyword.get(opts, :environment, "staging")
-    rollout_scope = Keyword.get(opts, :rollout_scope, "assignment_live")
-
-    AgenticWorkflowsFixtures.assignment_fixture(runtime_scope, version, "storefront",
-      environment: environment,
-      rollout_scope: rollout_scope
-    )
-
-    AgenticWorkflowsFixtures.live_provider_eval_fixture(runtime_scope, workflow, version,
-      environment: environment,
-      rollout_scope: rollout_scope
-    )
-
-    Application.put_env(@app, @runtime_config_key,
-      enabled: true,
-      strategy: "percentage",
-      percentage: 100,
-      environment: environment,
-      rollout_scope: rollout_scope
-    )
-
-    runtime_scope
-  end
-
-  def restore_runtime_adoption_config(_context) do
-    original = Application.get_env(@app, @runtime_config_key)
-
-    on_exit(fn ->
-      if is_nil(original) do
-        Application.delete_env(@app, @runtime_config_key)
-      else
-        Application.put_env(@app, @runtime_config_key, original)
-      end
-    end)
-
-    :ok
   end
 end

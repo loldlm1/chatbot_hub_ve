@@ -18,12 +18,10 @@ defmodule AgenticAssistantPlatformVe.Usage.EconomicsCalculator do
 
   def default_inputs(averages, pricing) do
     %{
-      "mean_input_tokens" => integer(averages.mean_input_tokens),
-      "mean_output_tokens" => integer(averages.mean_output_tokens),
-      "input_price_per_million" =>
-        format_micros_decimal(integer(pricing["input_micros_per_million"]), 5),
-      "output_price_per_million" =>
-        format_micros_decimal(integer(pricing["output_micros_per_million"]), 5),
+      "mean_input_tokens" => optional_observation(averages.mean_input_tokens),
+      "mean_output_tokens" => optional_observation(averages.mean_output_tokens),
+      "input_price_per_million" => optional_rate(pricing["input_micros_per_million"]),
+      "output_price_per_million" => optional_rate(pricing["output_micros_per_million"]),
       "total_messages" => 5_000,
       "margin_benefit_percent" => integer(pricing["margin_benefit_percent"]),
       "starter_monthly_price" => format_micros_decimal(@default_tier_prices["Starter"], 2),
@@ -31,6 +29,12 @@ defmodule AgenticAssistantPlatformVe.Usage.EconomicsCalculator do
       "pro_monthly_price" => format_micros_decimal(@default_tier_prices["Pro"], 2)
     }
   end
+
+  defp optional_observation(nil), do: ""
+  defp optional_observation(value), do: integer(value)
+
+  defp optional_rate(nil), do: ""
+  defp optional_rate(rate), do: format_micros_decimal(integer(rate), 5)
 
   def calculate(attrs) when is_map(attrs) do
     inputs = normalize_inputs(attrs)
@@ -54,7 +58,8 @@ defmodule AgenticAssistantPlatformVe.Usage.EconomicsCalculator do
     sell_price_per_message_micros =
       apply_benefit(cost_per_message_micros, inputs.margin_benefit_percent)
 
-    %{
+    result = %{
+      available?: true,
       inputs: inputs,
       expected_input_tokens: expected_input_tokens,
       expected_output_tokens: expected_output_tokens,
@@ -66,18 +71,71 @@ defmodule AgenticAssistantPlatformVe.Usage.EconomicsCalculator do
       tiers: tier_rows_by_name(inputs.tier_rows),
       tier_rows: inputs.tier_rows
     }
+
+    if observations_available?(attrs) do
+      result
+    else
+      rows =
+        Enum.map(
+          inputs.tier_rows,
+          &Map.merge(&1, %{
+            total_messages: nil,
+            provider_cost_at_cap_micros: nil,
+            expected_benefit_at_cap_micros: nil
+          })
+        )
+
+      Map.merge(result, %{
+        available?: false,
+        expected_input_tokens: nil,
+        expected_output_tokens: nil,
+        expected_provider_cost_micros: nil,
+        sell_price_micros: nil,
+        expected_benefit_micros: nil,
+        cost_per_message_micros: nil,
+        sell_price_per_message_micros: nil,
+        tiers: tier_rows_by_name(rows),
+        tier_rows: rows
+      })
+    end
   end
 
+  defp observations_available?(attrs) do
+    Enum.all?(
+      [
+        attrs["mean_input_tokens"] || attrs[:mean_input_tokens],
+        attrs["mean_output_tokens"] || attrs[:mean_output_tokens]
+      ],
+      &valid_integer?/1
+    ) and
+      Enum.all?([fetch_input_price(attrs), fetch_output_price(attrs)], &valid_price?/1)
+  end
+
+  defp valid_integer?(value) when is_integer(value), do: value >= 0
+
+  defp valid_integer?(value) when is_binary(value),
+    do: match?({n, ""} when n >= 0, Integer.parse(value))
+
+  defp valid_integer?(_), do: false
+  defp valid_price?(value) when is_integer(value), do: value >= 0
+
+  defp valid_price?(value) when is_binary(value) do
+    case Decimal.parse(String.trim(value)) do
+      {decimal, ""} -> Decimal.compare(decimal, Decimal.new(0)) != :lt
+      _ -> false
+    end
+  end
+
+  defp valid_price?(_), do: false
+
   def input_micros(attrs) when is_map(attrs) do
-    attrs
-    |> fetch_input_price()
-    |> price_micros()
+    price = fetch_input_price(attrs)
+    if valid_price?(price), do: price_micros(price)
   end
 
   def output_micros(attrs) when is_map(attrs) do
-    attrs
-    |> fetch_output_price()
-    |> price_micros()
+    price = fetch_output_price(attrs)
+    if valid_price?(price), do: price_micros(price)
   end
 
   def format_price_per_million(micros), do: format_micros_decimal(integer(micros), 5)

@@ -5,8 +5,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.ContextLayer do
 
   alias AgenticAssistantPlatformVe.Chat.Redactor
   alias AgenticAssistantPlatformVe.Chat.PromptXml
-  alias AgenticAssistantPlatformVe.LLM.Message, as: LLMMessage
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Message, as: LLMMessage
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
 
   @roles ~w(system user assistant tool)
   @privacy_classes ~w(redacted_message safe_metadata derived)

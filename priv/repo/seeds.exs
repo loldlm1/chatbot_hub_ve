@@ -1,10 +1,4 @@
-# Script for populating the database. You can run it as:
-#
-#     mix run priv/repo/seeds.exs
-#
-# The seed is intentionally limited to platform-level LLM model catalog data.
-# It does not create owners, tenants, widget tokens, e-commerce connections,
-# conversations, transcripts, usage events, or synthetic dashboard history.
-
-AgenticAssistantPlatformVe.Seeds.run()
-|> AgenticAssistantPlatformVe.Seeds.print_summary()
+# The built-in agent profiles are versioned in source. Provider discovery and
+# completed model proofs belong to the explicit owner connection flow.
+# Setup never creates accounts, credentials, spend allowances or model admission.
+IO.puts("Native agent profiles ready. Configure scoped provider accounts in the owner panel.")

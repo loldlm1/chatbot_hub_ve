@@ -1,0 +1,22 @@
+defmodule AgenticAssistantPlatformVe.Repo.Migrations.RetireWidgetRuntimeControls do
+  use Ecto.Migration
+
+  # Only obsolete assistant settings are removed. PostgreSQL takes a short
+  # table lock; no provider, account, message or financial ledger is changed.
+  def up do
+    execute """
+    ALTER TABLE widget_settings DROP COLUMN llm_mode, DROP COLUMN live_llm_daily_attempt_limit, DROP COLUMN runtime_profile, DROP COLUMN workflow_contract, DROP COLUMN live_llm_routes, DROP COLUMN prompt_budget_mode, DROP COLUMN planner_reasoning_effort, DROP COLUMN final_answer_reasoning_min_effort, DROP COLUMN final_answer_reasoning_max_effort, DROP COLUMN openrouter_provider_strategy, DROP COLUMN llm_response_retry_budget, DROP COLUMN max_native_tool_rounds
+    """
+  end
+
+  # Fresh development defaults restore the previous schema, not erased data.
+  def down do
+    execute """
+    ALTER TABLE widget_settings ADD COLUMN llm_mode character varying(255) DEFAULT 'fake'::character varying NOT NULL, ADD COLUMN live_llm_daily_attempt_limit integer DEFAULT 3 NOT NULL, ADD COLUMN runtime_profile character varying(255) DEFAULT 'demo'::character varying NOT NULL, ADD COLUMN workflow_contract character varying(255) DEFAULT 'planned_tool_answer'::character varying NOT NULL, ADD COLUMN live_llm_routes character varying(255)[] DEFAULT ARRAY['openrouter/openai/gpt-5.4-nano'::text, 'openrouter/openai/gpt-oss-120b'::text, 'openrouter/openai/gpt-oss-20b'::text, 'openrouter/deepseek/deepseek-v4-flash'::text, 'openrouter/minimax/minimax-m2.7'::text, 'openrouter/google/gemini-3.1-flash-lite'::text, 'openrouter/google/gemma-4-26b-a4b-it'::text, 'openrouter/google/gemma-4-31b-it'::text] NOT NULL, ADD COLUMN prompt_budget_mode character varying(255), ADD COLUMN planner_reasoning_effort character varying(255) DEFAULT 'medium'::character varying NOT NULL, ADD COLUMN final_answer_reasoning_min_effort character varying(255) DEFAULT 'medium'::character varying NOT NULL, ADD COLUMN final_answer_reasoning_max_effort character varying(255) DEFAULT 'high'::character varying NOT NULL, ADD COLUMN openrouter_provider_strategy character varying(255) DEFAULT 'weighted'::character varying NOT NULL, ADD COLUMN llm_response_retry_budget integer DEFAULT 1 NOT NULL, ADD COLUMN max_native_tool_rounds integer DEFAULT 3 NOT NULL
+    """
+
+    execute """
+    ALTER TABLE widget_settings ADD CONSTRAINT widget_settings_final_answer_reasoning_bounds_check CHECK (((((final_answer_reasoning_min_effort)::text = 'low'::text) AND (final_answer_reasoning_max_effort IN ('low', 'medium', 'high'))) OR (((final_answer_reasoning_min_effort)::text = 'medium'::text) AND (final_answer_reasoning_max_effort IN ('medium', 'high'))) OR (((final_answer_reasoning_min_effort)::text = 'high'::text) AND ((final_answer_reasoning_max_effort)::text = 'high'::text)))), ADD CONSTRAINT widget_settings_final_answer_reasoning_max_effort_check CHECK ((final_answer_reasoning_max_effort IN ('low', 'medium', 'high'))), ADD CONSTRAINT widget_settings_final_answer_reasoning_min_effort_check CHECK ((final_answer_reasoning_min_effort IN ('low', 'medium', 'high'))), ADD CONSTRAINT widget_settings_live_llm_daily_attempt_limit_check CHECK (((live_llm_daily_attempt_limit >= 1) AND (live_llm_daily_attempt_limit <= 1000))), ADD CONSTRAINT widget_settings_live_llm_routes_nonempty_check CHECK ((array_length(live_llm_routes, 1) >= 1)), ADD CONSTRAINT widget_settings_llm_mode_check CHECK ((llm_mode IN ('fake', 'live_openrouter'))), ADD CONSTRAINT widget_settings_llm_response_retry_budget_check CHECK (((llm_response_retry_budget >= 0) AND (llm_response_retry_budget <= 2))), ADD CONSTRAINT widget_settings_max_native_tool_rounds_check CHECK (((max_native_tool_rounds >= 0) AND (max_native_tool_rounds <= 3))), ADD CONSTRAINT widget_settings_openrouter_provider_strategy_check CHECK ((openrouter_provider_strategy IN ('none', 'weighted'))), ADD CONSTRAINT widget_settings_planner_reasoning_effort_check CHECK ((planner_reasoning_effort IN ('low', 'medium', 'high'))), ADD CONSTRAINT widget_settings_prompt_budget_mode_check CHECK (((prompt_budget_mode IS NULL) OR (prompt_budget_mode IN ('8k', '16k', '32k')))), ADD CONSTRAINT widget_settings_runtime_profile_check CHECK ((runtime_profile IN ('demo', 'live_basic', 'live_production_like', 'live_agentic'))), ADD CONSTRAINT widget_settings_workflow_contract_check CHECK (((workflow_contract)::text = 'planned_tool_answer'::text))
+    """
+  end
+end

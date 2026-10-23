@@ -14,8 +14,8 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
   alias AgenticAssistantPlatformVe.AgentMemory.Session, as: MemorySession
   alias AgenticAssistantPlatformVe.AgentMemory.SessionSummary
   alias AgenticAssistantPlatformVe.AgentMemory.Telemetry, as: MemoryTelemetry
-  alias AgenticAssistantPlatformVe.LLM.Response
-  alias AgenticAssistantPlatformVe.LLM.Usage
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Response
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Usage
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
@@ -135,6 +135,10 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
 
   defp persist_summaries(scope, memory_session, attempt, source) do
     Repo.transaction(fn ->
+      AgentMemory.SourceEligibility.lock!(scope, memory_session, [
+        source.previous_summary | source.events ++ source.observations ++ source.conclusions
+      ])
+
       @summary_types
       |> Enum.reduce_while({:ok, []}, fn summary_type, {:ok, summaries} ->
         case persist_summary(scope, memory_session, attempt, source, summary_type) do
@@ -213,6 +217,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
     |> where([summary], summary.agent_memory_session_id == ^memory_session.id)
     |> where([summary], summary.summary_type == ^summary_type)
     |> where([summary], summary.status == "current")
+    |> AgentMemory.SourceEligibility.eligible()
     |> order_by([summary], desc: summary.source_end_sequence, desc: summary.inserted_at)
     |> limit(1)
     |> Repo.one()
@@ -222,6 +227,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
     Event
     |> where([event], event.tenant_id == ^scope.tenant_id)
     |> where([event], event.agent_memory_session_id == ^memory_session.id)
+    |> AgentMemory.SourceEligibility.eligible()
   end
 
   defp events_after_query(scope, memory_session, sequence) do
@@ -235,6 +241,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
     |> where([observation], observation.tenant_id == ^scope.tenant_id)
     |> where([observation], observation.agent_memory_session_id == ^memory_session.id)
     |> where([observation], observation.status == "accepted")
+    |> AgentMemory.SourceEligibility.eligible()
     |> where([observation], observation.source_end_sequence <= ^end_sequence)
     |> order_by([observation], asc: observation.source_end_sequence, asc: observation.id)
     |> limit(80)
@@ -246,6 +253,7 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Summarizer do
     |> where([conclusion], conclusion.tenant_id == ^scope.tenant_id)
     |> where([conclusion], conclusion.agent_memory_session_id == ^memory_session.id)
     |> where([conclusion], conclusion.status == "accepted")
+    |> AgentMemory.SourceEligibility.eligible()
     |> where([conclusion], conclusion.source_end_sequence <= ^end_sequence)
     |> order_by([conclusion], asc: conclusion.source_end_sequence, asc: conclusion.id)
     |> limit(80)

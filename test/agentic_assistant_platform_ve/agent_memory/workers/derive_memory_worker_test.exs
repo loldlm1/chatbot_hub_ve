@@ -3,12 +3,14 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.DeriveMemoryWorkerTest 
 
   alias AgenticAssistantPlatformVe.AgentMemory
   alias AgenticAssistantPlatformVe.AgentMemory.ReasoningAttempt
+  alias AgenticAssistantPlatformVe.AgentRuntime.MemoryFixtures, as: Native
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.DeriveMemoryWorker
   alias AgenticAssistantPlatformVe.AgentMemory.Workers.IngestTurnWorker
   alias AgenticAssistantPlatformVe.Chat
   alias AgenticAssistantPlatformVe.Chat.TurnLifecycle
 
   setup do
+    Native.enable()
     original_config = Application.get_env(:agentic_assistant_platform_ve, :agent_memory, [])
 
     on_exit(fn ->
@@ -35,14 +37,55 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.Workers.DeriveMemoryWorkerTest 
                }
              })
 
+    assert [] = AgentMemory.list_reasoning_attempts(scope, memory_session)
+    run = Repo.one!(AgenticAssistantPlatformVe.AgentRuntime.Run)
+    assert run.purpose == "memory"
+
+    assert_enqueued(
+      worker: AgenticAssistantPlatformVe.AgentRuntime.RunWorker,
+      args: %{"run_id" => run.id}
+    )
+
+    output = fn events ->
+      user = Enum.find(events, &(&1["role"] == "user"))
+      assistant = Enum.find(events, &(&1["role"] == "assistant"))
+
+      candidate = fn event, content ->
+        Map.take(event, ~w(source_message_ids source_start_sequence source_end_sequence))
+        |> Map.merge(%{
+          "source_event_ids" => [event["event_id"]],
+          "content" => content,
+          "confidence" => "high"
+        })
+      end
+
+      Native.empty_output()
+      |> Map.put("observations", [
+        candidate.(user, user["content_redacted"])
+        |> Map.merge(%{"observation_type" => "user_stated", "level" => "explicit"})
+      ])
+      |> Map.put("assistant_commitments", [
+        candidate.(assistant, "Assistant committed to compare pumps.")
+      ])
+    end
+
+    lease = Native.claim(scope, memory_session, output)
+
+    assert {:ok, "completed"} =
+             Native.with_heartbeat(lease, fn ->
+               AgenticAssistantPlatformVe.AgentRuntime.MemoryRunner.run(lease,
+                 client: Native.Client
+               )
+             end)
+
     assert [%ReasoningAttempt{} = attempt] =
              AgentMemory.list_reasoning_attempts(scope, memory_session,
                attempt_type: "memory_derivation"
              )
 
     assert attempt.status == "succeeded"
-    assert attempt.provider == "fake"
-    assert attempt.model == "fake:test"
+    assert attempt.provider == "openai"
+    assert attempt.model == "synthetic/memory"
     assert attempt.schema_name == "agent_memory.memory_derivation"
     assert is_binary(attempt.schema_hash)
     assert is_binary(attempt.input_hash)

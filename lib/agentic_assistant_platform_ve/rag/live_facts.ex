@@ -8,6 +8,34 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
   alias AgenticAssistantPlatformVe.Tenants.Scope
   alias AgenticAssistantPlatformVe.Tenants.Tenant
 
+  @doc "Enriches only current authorized retrieved products through fresh TLS-only registrations."
+  def enrich_retrieved(scope, context, opts \\ [])
+
+  def enrich_retrieved(%Scope{tenant_id: id}, %Context{} = context, opts),
+    do: enrich_current([id], context, opts)
+
+  def enrich_retrieved(%RuntimeScope{allowed_tenant_ids: ids}, %Context{} = context, opts),
+    do: enrich_current(ids, context, opts)
+
+  defp enrich_current(ids, context, opts) do
+    if length(context.results) <= 5 and Enum.all?(context.results, &(&1.product.tenant_id in ids)) do
+      opts =
+        Keyword.merge(Keyword.take(opts, [:receive_timeout, :connect_timeout]),
+          runtime_transport: true,
+          live_facts_limit: 5
+        )
+
+      opts =
+        opts
+        |> Keyword.put_new(:receive_timeout, 1_500)
+        |> Keyword.put_new(:connect_timeout, 1_000)
+
+      do_enrich_grouped(ids, context, opts)
+    else
+      {:error, :evidence_scope_unavailable}
+    end
+  end
+
   def enrich(%Scope{} = scope, %Context{} = context, %ConnectionSetting{} = setting, opts)
       when is_list(opts) do
     case Ecommerce.resolve_connection_token(scope, setting) do
@@ -95,6 +123,10 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
   end
 
   defp do_enrich_organization(%RuntimeScope{} = scope, %Context{} = context, opts) do
+    do_enrich_grouped(scope.allowed_tenant_ids, context, opts)
+  end
+
+  defp do_enrich_grouped(allowed_tenant_ids, %Context{} = context, opts) do
     live_facts_limit = live_facts_limit(opts)
 
     entries =
@@ -103,7 +135,7 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
       |> Enum.take(live_facts_limit)
       |> Enum.with_index()
       |> Enum.filter(fn {%ProductResult{} = result, _index} ->
-        result.product.tenant_id in scope.allowed_tenant_ids
+        result.product.tenant_id in allowed_tenant_ids
       end)
 
     groups =
@@ -158,8 +190,7 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
        }, _index} ->
         tenant_scope = Scope.from_tenant(tenant)
 
-        with {:ok, token} <- Ecommerce.resolve_connection_token(tenant_scope, setting),
-             {:ok, connection} <- Ecommerce.build_connection(tenant_scope, setting, token, opts),
+        with {:ok, connection} <- group_connection(tenant_scope, setting, opts),
              products = group_product_identifiers(group_entries),
              {:ok, live_facts} <- Ecommerce.live_facts(connection, products, opts) do
           facts_by_external_id = Map.new(live_facts, &{&1.external_id, &1})
@@ -180,6 +211,15 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
 
       _other ->
         {:error, :missing_connection}
+    end
+  end
+
+  defp group_connection(scope, setting, opts) do
+    if Keyword.get(opts, :runtime_transport, false) do
+      Ecommerce.runtime_connection(scope, setting.id, opts)
+    else
+      with {:ok, token} <- Ecommerce.resolve_connection_token(scope, setting),
+           do: Ecommerce.build_connection(scope, setting, token, opts)
     end
   end
 
@@ -225,9 +265,9 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
   defp organization_status(%{attempted: 0, failed: 0, missing: missing}) when missing > 0,
     do: "unavailable"
 
-  defp organization_status(%{attempted: 0}), do: "skipped"
-
   defp organization_status(%{succeeded: 0, failed: failed}) when failed > 0, do: "failed"
+
+  defp organization_status(%{attempted: 0}), do: "skipped"
 
   defp organization_status(%{failed: failed, missing: missing, partial: partial})
        when failed > 0 or missing > 0 or partial > 0,

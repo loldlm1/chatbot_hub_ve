@@ -124,6 +124,36 @@ defmodule AgenticAssistantPlatformVe.AgentMemory.SummarizerTest do
     assert length(AgentMemory.list_session_summaries(context.scope, context.memory_session)) == 3
   end
 
+  test "expired events present before pruning cannot seed a fresh summary", c do
+    {_message, event} = append_event(c, "Expired source")
+
+    event
+    |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(:second), -1, :second))
+    |> Repo.update!()
+
+    assert {:error, :no_new_events} = Summarizer.summarize(c.scope, c.memory_session)
+    assert [] = AgentMemory.list_session_summaries(c.scope, c.memory_session)
+  end
+
+  test "expired accepted memory is excluded even while fresh events exist", c do
+    append_event(c, "Fresh conversation")
+    [observation] = AgentMemory.list_observations(c.scope, c.memory_session)
+
+    observation
+    |> Ecto.Changeset.change(
+      content: "EXPIRED-MEMORY-MARKER",
+      expires_at: DateTime.add(DateTime.utc_now(:second), -1, :second)
+    )
+    |> Repo.update!()
+
+    assert {:ok, result} = Summarizer.summarize(c.scope, c.memory_session)
+
+    refute Enum.any?(
+             result.summaries,
+             &String.contains?(&1.content_redacted, "EXPIRED-MEMORY-MARKER")
+           )
+  end
+
   defp append_event(context, content) do
     message = chat_message_fixture(context.scope, context.chat_session, content)
 

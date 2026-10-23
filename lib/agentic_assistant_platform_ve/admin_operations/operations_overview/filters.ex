@@ -4,14 +4,12 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview.Filters 
   """
 
   @health_values ~w(healthy attention critical unknown)
-  @recovery_values ~w(recovered unrecovered mixed no_failures)
   @default_window_days 7
   @maximum_window_days 31
 
   defstruct date_from: nil,
             date_to: nil,
             health: nil,
-            recovery: nil,
             tenant_id: nil,
             custom_window?: false
 
@@ -19,7 +17,6 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview.Filters 
           date_from: Date.t(),
           date_to: Date.t(),
           health: String.t() | nil,
-          recovery: String.t() | nil,
           tenant_id: pos_integer() | nil,
           custom_window?: boolean()
         }
@@ -42,7 +39,12 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview.Filters 
     {date_from, errors} = parse_date(params["from"], :date_from, defaults.date_from, %{})
     {date_to, errors} = parse_date(params["to"], :date_to, defaults.date_to, errors)
     {health, errors} = parse_enum(params["health"], :health, @health_values, errors)
-    {recovery, errors} = parse_enum(params["recovery"], :recovery, @recovery_values, errors)
+
+    errors =
+      if present?(params["recovery"]),
+        do: add_error(errors, :recovery, "Legacy recovery filters are unavailable"),
+        else: errors
+
     {tenant_id, errors} = parse_tenant_id(params["tenant"], errors)
 
     {date_from, date_to, errors} =
@@ -52,7 +54,6 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview.Filters 
       date_from: date_from,
       date_to: date_to,
       health: health,
-      recovery: recovery,
       tenant_id: tenant_id,
       custom_window?: custom_window?
     }
@@ -67,7 +68,7 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview.Filters 
   @spec active?(t()) :: boolean()
   def active?(%__MODULE__{} = filters) do
     filters.custom_window? or
-      Enum.any?([filters.health, filters.recovery, filters.tenant_id])
+      Enum.any?([filters.health, filters.tenant_id])
   end
 
   @spec to_query_params(t()) :: map()
@@ -77,12 +78,10 @@ defmodule AgenticAssistantPlatformVe.AdminOperations.OperationsOverview.Filters 
       "to" => Date.to_iso8601(filters.date_to)
     }
     |> put_param("health", filters.health)
-    |> put_param("recovery", filters.recovery)
     |> put_param("tenant", filters.tenant_id)
   end
 
   def health_values, do: @health_values
-  def recovery_values, do: @recovery_values
   def maximum_window_days, do: @maximum_window_days
 
   defp stringify_keys(params) do

@@ -61,6 +61,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient do
     opts
     |> provider_options(model)
     |> normalize_reasoning()
+    |> normalize_response_format()
     |> Keyword.drop([
       :exact_body,
       :test_owner,
@@ -74,6 +75,24 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient do
     |> Keyword.put(:max_retries, 0)
     |> Keyword.put(:req_http_options, retry: false, redirect: false)
     |> Keyword.put(:on_finch_request, &admit_request(model, &1, opts))
+  end
+
+  # ReqLLM's provider options require atom wrapper keys. The schema remains a
+  # JSON map; only these fixed protocol keys are converted, never model input.
+  defp normalize_response_format(opts) do
+    case opts[:response_format] do
+      %{
+        "type" => "json_schema",
+        "json_schema" => %{"name" => name, "strict" => true, "schema" => schema}
+      } ->
+        Keyword.put(opts, :response_format, %{
+          type: "json_schema",
+          json_schema: %{name: name, strict: true, schema: schema}
+        })
+
+      _ ->
+        opts
+    end
   end
 
   defp normalize_reasoning(opts) do
@@ -157,6 +176,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient do
     id = metadata[:response_id]
     usage = metadata[:usage]
     cost = if is_map(usage), do: usage["cost"]
+    if is_map(usage), do: Settlement.observe_usage(permit, usage)
 
     if id || not is_nil(cost) do
       case Settlement.observe(permit, id, cost) do

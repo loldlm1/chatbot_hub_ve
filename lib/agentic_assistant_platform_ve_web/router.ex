@@ -113,18 +113,12 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
 
     delete "/logout", SessionController, :delete
 
-    get "/tenants/:tenant_id/exports/sessions/:session_id", ExportController, :session
-    get "/tenants/:tenant_id/exports/turns/:turn_id", ExportController, :turn
-    get "/tenants/:tenant_id/exports/attempts/:attempt_id", ExportController, :attempt
-    get "/tenants/:tenant_id/exports/analytics", ExportController, :analytics
-
     live_session :admin_global,
       on_mount: [{AgenticAssistantPlatformVeWeb.AdminAuth, :ensure_owner}] do
       live "/", OperationsLive.Index
       live "/tenants", TenantsLive.Index
       live "/organizations", OrganizationsLive.Index
       live "/organizations/:organization_id", OrganizationsLive.Show
-      live "/organizations/:organization_id/workflows", WorkflowBuilder.OrganizationLive
       live "/analytics", AnalyticsLive.Index
       live "/economics", EconomicsLive.Index
       live "/runtime/models", Runtime.ModelsLive
@@ -144,15 +138,10 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
            :conversation
 
       live "/tenants/:tenant_id/turns/:turn_id", TurnsLive.Show, :turn
-      live "/tenants/:tenant_id/attempts/:attempt_id", LLMAttemptsLive.Show, :attempt
 
       live "/tenants/:tenant_id/llm-operations",
            TenantWorkspace.LLMOperationsLive,
            :llm_operations
-
-      live "/tenants/:tenant_id/workflows",
-           WorkflowBuilder.TenantLive,
-           :workflows
 
       live "/tenants/:tenant_id/knowledge/catalog",
            TenantWorkspace.Knowledge.CatalogLive.Index,
@@ -183,7 +172,6 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     get "/tenants/:tenant_id/activity", LegacyRouteController, :activity
     get "/tenants/:tenant_id/chat-sessions/:session_id", LegacyRouteController, :session
     get "/tenants/:tenant_id/chat-turns/:turn_id", LegacyRouteController, :turn
-    get "/tenants/:tenant_id/llm-attempts/:attempt_id", LegacyRouteController, :attempt
     get "/tenants/:tenant_id/catalog", LegacyRouteController, :catalog
     get "/tenants/:tenant_id/catalog/:product_id", LegacyRouteController, :catalog_product
     get "/tenants/:tenant_id/rag", LegacyRouteController, :rag
