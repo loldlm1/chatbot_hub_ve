@@ -126,23 +126,15 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.AdmissionTest do
              })
 
     assert {:error, :capacity_unavailable} = Admission.claim(other_scope, waiting.id)
-    admin_session = chat_session_fixture(other)
-
-    assert {:ok, admin} =
-             AgentRuntime.enqueue(other_scope, %{
-               profile: "admin",
-               chat_session_id: admin_session.id
-             })
+    %{run: admin} = AgentRuntime.AdminFixtures.enqueue(other_scope)
 
     assert {:ok, _} = Admission.claim(other_scope, admin.id)
   end
 
   test "children share root counters, cannot delegate, and cancellation fences them", %{
-    scope: scope,
-    session: session
+    scope: scope
   } do
-    assert {:ok, run} =
-             AgentRuntime.enqueue(scope, %{profile: "admin", chat_session_id: session.id})
+    %{run: run} = AgentRuntime.AdminFixtures.enqueue(scope)
 
     assert {:ok, parent} = Admission.claim(scope, run.id)
     assert {:ok, child} = AgentRuntime.enqueue_child(parent)
@@ -175,9 +167,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.AdmissionTest do
              AgentRuntime.enqueue(scope, %{profile: "storefront", chat_session_id: session.id})
   end
 
-  test "recovering a parent cannot revive its old children", %{scope: scope, session: session} do
-    assert {:ok, run} =
-             AgentRuntime.enqueue(scope, %{profile: "admin", chat_session_id: session.id})
+  test "recovering a parent cannot revive its old children", %{scope: scope} do
+    %{run: run} = AgentRuntime.AdminFixtures.enqueue(scope)
 
     assert {:ok, parent} = Admission.claim(scope, run.id)
     assert {:ok, child} = AgentRuntime.enqueue_child(parent)
@@ -286,8 +277,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.AdmissionTest do
   end
 
   test "child jobs have worker capacity independent of their waiting parents", f do
-    assert {:ok, run} =
-             AgentRuntime.enqueue(f.scope, %{profile: "admin", chat_session_id: f.session.id})
+    %{run: run} = AgentRuntime.AdminFixtures.enqueue(f.scope)
 
     assert {:ok, lease} = Admission.claim(f.scope, run.id)
     assert {:ok, child} = AgentRuntime.enqueue_child(lease)

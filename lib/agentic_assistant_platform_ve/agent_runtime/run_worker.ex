@@ -24,6 +24,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RunWorker do
           {:error, reason}
           when reason in [
                  :scope_unavailable,
+                 :admin_authorization_required,
                  :knowledge_scope_changed,
                  :memory_binding_unavailable,
                  :memory_sources_unavailable
@@ -100,6 +101,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RunWorker do
           {:error, reason}
           when reason in [
                  :scope_unavailable,
+                 :admin_authorization_required,
                  :knowledge_scope_changed,
                  :memory_binding_unavailable,
                  :memory_sources_unavailable
@@ -133,6 +135,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RunWorker do
       {:error, reason}
       when reason in [
              :scope_unavailable,
+             :admin_authorization_required,
              :knowledge_scope_changed,
              :memory_binding_unavailable,
              :memory_sources_unavailable

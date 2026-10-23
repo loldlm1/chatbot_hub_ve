@@ -184,8 +184,9 @@ undo a financial settlement; inspect native reservations for billing truth.
 Cancellation and retry retain generation fencing. Recover only owned work;
 never erase unknown liabilities or replay a send to repair a missing result.
 
-The store and background memory paths use BeamWeaver/ReqLLM. The admin profile,
-native MCP writes/approvals, merchant traces/frame, 30-day copy pruning and
+The storefront, admin and background memory paths use BeamWeaver/ReqLLM. Native
+admin delegation, planning, read-only children, exact approvals and receipt-based
+reconciliation are implemented. Merchant traces/frame, 30-day copy pruning and
 55-root capacity acceptance remain later increment gates. Live eligible OpenAI
 OAuth proof remains pending under the user's sequencing amendment.
 
@@ -289,3 +290,32 @@ release/DB rollback, scoped smoke/observation and authorization. Old phase host
 addresses, model experiments and staging receipts do not establish current
 readiness. Live commercial/provider activation, hosting rollout, RAG redesign and Flutter
 remain separate future work.
+
+## Admin unknown-effect recovery
+
+1. Stop new writes for the affected conversation. Keep the root and its effect
+   ledger intact, including during logout, integration rotation and code rollback.
+2. Reconnect through current Rails staff authentication for the same store.
+   Native operation permissions are required; platform owner or trace visibility
+   alone cannot reconcile commerce effects.
+3. Request the scoped effect reconciliation endpoint. Phoenix queries only the
+   fixed native operation-receipt route, under the current staff delegation.
+   `previewed`, `approved`, `executing`, missing receipts and transport failures
+   leave the hold unresolved. Never retry the original tool to discover its result.
+4. An exact native `applied` or `confirmed_not_applied` receipt settles the ledger
+   and ends the old run, releasing its conversation. A new action requires fresh
+   resource state and a new explicit approval. A Git revert does not undo a write.
+
+Session/approval transport regressions use the normal admin test cohort. The
+independent callback/revocation race requires the separately owned regular-pool
+cluster database and `admin/session_race_test.exs --include agent_cluster`.
+No local synthetic result proves eligible OpenAI OAuth inference, commercial
+permission, external model throughput or production infrastructure readiness.
+
+For the pinned Spree rc4 native client, register an expansion-closed scope set
+(`Spree.permissions.expand_keys(scopes)`) so implied read permissions pass native
+consent validation. Qualified stock-label discovery requires native `write_stock`,
+while the actual settings change also requires `write_settings`; disclose both
+in native consent. `write_stock` is an additional OAuth capability, not an alias
+for settings. Phoenix still exposes only the qualified label write. Unsupported
+client scopes fail closed; never widen a staff role to make consent succeed.

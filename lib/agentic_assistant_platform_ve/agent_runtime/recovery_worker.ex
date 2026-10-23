@@ -87,7 +87,11 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RecoveryWorker do
               )
 
             {:error, reason}
-            when reason in [:memory_binding_unavailable, :memory_sources_unavailable] ->
+            when reason in [
+                   :admin_authorization_required,
+                   :memory_binding_unavailable,
+                   :memory_sources_unavailable
+                 ] ->
               match?(
                 {:ok, _},
                 Admission.transaction(fn _ ->

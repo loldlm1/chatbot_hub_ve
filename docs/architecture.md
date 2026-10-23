@@ -89,10 +89,12 @@ navigation-only; native detail resolves variants and retains commerce behavior.
   application boundary without borrowing another owner's credentials or funds.
 - Scoped diagnostics project native runs and actual sends. Usage/cost retain
   unknowns and coverage. Durable usage jobs cannot undo the financial ledger.
-- The admin profile remains disabled pending native Spree delegation, MCP tools,
-  exact approval and unknown-effect reconciliation. The embedded admin surface,
-  merchant traces, coordinated 30-day copy deletion and 55-root capacity acceptance
-  belong to later increments; their approved design is not completion evidence.
+- The built-in admin profile uses native BeamWeaver planning, foreground read-only
+  children and per-call review. Per-staff Spree OAuth/PKCE and current native
+  authorization bind every protected read, turn and tool to its store and tenant.
+  Exact single-use approvals and durable effect holds protect qualified MCP writes.
+  The embedded frame, merchant traces, coordinated 30-day deletion and 55-root
+  capacity acceptance remain later gates.
 - RAG redesign and Flutter remain future work. Spree 6 rc4 and native SDK 2 rc4
   retain release-candidate limits. No staging/production VPS, deployment,
   external-provider throughput SLA or new semantic-search quality claim exists.

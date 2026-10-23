@@ -17,6 +17,14 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Runner do
 
   @doc false
   def run(lease, opts) do
+    case Admission.with_lease(lease, fn run, _ -> run.profile end) do
+      {:ok, "admin"} -> AgenticAssistantPlatformVe.AgentRuntime.Admin.Runner.run(lease, opts)
+      {:ok, "storefront"} -> run_storefront(lease, opts)
+      _ -> {:ok, "unavailable"}
+    end
+  end
+
+  defp run_storefront(lease, opts) do
     with {:ok, turn} <- TurnExecution.start(lease),
          {:ok, agent} <- Storefront.build(lease, Keyword.take(opts, [:client])),
          {:ok, current} <-

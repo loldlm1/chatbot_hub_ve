@@ -140,38 +140,43 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
     unless run.status == "running" and DateTime.compare(run.lease_until, now) != :gt,
       do: Repo.rollback(:run_owned)
 
-    if DateTime.compare(run.active_until, now) != :gt do
-      AgenticAssistantPlatformVe.AgentRuntime.cancel_tree!(run, "expired")
-      Repo.get!(Run, run.id, log: false)
-    else
-      if is_nil(run.parent_id) do
-        Repo.update_all(
-          from(r in Run,
-            where:
-              r.parent_id == ^run.id and
-                r.status in ["queued", "running", "awaiting_approval", "blocked_unknown"]
-          ),
-          [set: [status: "cancelled", lease_token: nil, lease_until: nil], inc: [fence: 1]],
-          log: false
-        )
-      end
+    cond do
+      AgenticAssistantPlatformVe.AgentRuntime.Admin.EffectLedger.held?(run) ->
+        AgenticAssistantPlatformVe.AgentRuntime.Admin.EffectLedger.hold!(run)
 
-      run =
-        update!(run, %{
-          status: "queued",
-          fence: run.fence + 1,
-          lease_token: nil,
-          lease_until: nil,
-          remaining_active_ms: DateTime.diff(run.active_until, now, :millisecond),
-          queued_until:
-            min_time(
-              DateTime.add(now, Limits.queue_ms(run.profile), :millisecond),
-              run.active_until
-            )
-        })
+      DateTime.compare(run.active_until, now) != :gt ->
+        AgenticAssistantPlatformVe.AgentRuntime.cancel_tree!(run, "expired")
+        Repo.get!(Run, run.id, log: false)
 
-      AgenticAssistantPlatformVe.AgentRuntime.enqueue_job!(run)
-      run
+      true ->
+        if is_nil(run.parent_id) do
+          Repo.update_all(
+            from(r in Run,
+              where:
+                r.parent_id == ^run.id and
+                  r.status in ["queued", "running", "awaiting_approval", "blocked_unknown"]
+            ),
+            [set: [status: "cancelled", lease_token: nil, lease_until: nil], inc: [fence: 1]],
+            log: false
+          )
+        end
+
+        run =
+          update!(run, %{
+            status: "queued",
+            fence: run.fence + 1,
+            lease_token: nil,
+            lease_until: nil,
+            remaining_active_ms: DateTime.diff(run.active_until, now, :millisecond),
+            queued_until:
+              min_time(
+                DateTime.add(now, Limits.queue_ms(run.profile), :millisecond),
+                run.active_until
+              )
+          })
+
+        AgenticAssistantPlatformVe.AgentRuntime.enqueue_job!(run)
+        run
     end
   end
 

@@ -51,6 +51,38 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :admin_assistant_auth do
+    plug AgenticAssistantPlatformVeWeb.Plugs.AdminAssistantAuth
+  end
+
+  scope "/api/admin-assistant", AgenticAssistantPlatformVeWeb do
+    pipe_through :api
+    post "/session", AdminAssistantSessionController, :create
+    post "/session/renew", AdminAssistantSessionController, :renew
+  end
+
+  scope "/admin-assistant", AgenticAssistantPlatformVeWeb do
+    get "/oauth/callback", AdminAssistantSessionController, :callback
+  end
+
+  scope "/api/admin-assistant", AgenticAssistantPlatformVeWeb do
+    pipe_through [:api, :admin_assistant_auth]
+    delete "/session", AdminAssistantSessionController, :delete
+  end
+
+  scope "/api/admin-assistant", AgenticAssistantPlatformVeWeb.Api do
+    pipe_through [:api, :admin_assistant_auth]
+    get "/session", AdminAssistantController, :status
+    post "/conversations", AdminAssistantController, :create_conversation
+    get "/conversations/:id", AdminAssistantController, :show
+    post "/conversations/:id/turns", AdminAssistantController, :turn
+    get "/runs/:id", AdminAssistantController, :run
+    post "/runs/:id/cancel", AdminAssistantController, :cancel
+    get "/approvals/:id", AdminAssistantController, :approval
+    post "/approvals/:id/decision", AdminAssistantController, :decide
+    post "/effects/:id/reconcile", AdminAssistantController, :reconcile
+  end
+
   pipeline :widget_frame do
     plug :accepts, ["html"]
     plug :put_secure_browser_headers, @widget_frame_security_headers

@@ -243,6 +243,34 @@ separate 30-per-minute ceiling. The socket peer supplies the client IP unless a
 server-configured trusted proxy chain is validated. Caller headers cannot choose
 trusted proxies, tenant ownership or session counter identities.
 
+## Private native admin assistant
+
+This boundary is separate from read-only custom commerce v1. Native Rails Admin
+API/MCP owns commerce authorization and mutation truth. Phoenix integration
+bindings are configured by platform owners with fixed HTTPS origins, a pinned
+public RSA key, native store/public-client IDs and an encrypted integration token.
+The UUID tenant binding maps to the existing Phoenix tenant; caller tenant IDs
+never select ownership. Public fixture encryption keys cannot accept real grants.
+
+`POST /api/admin-assistant/session` redeems a signed Rails bootstrap once and
+returns only an ephemeral assistant capability plus the native PKCE consent URL.
+`GET /admin-assistant/oauth/callback` consumes expiring state/code server-side and
+returns credential-free text. The capability authenticates private conversation,
+turn, run, exact approval and receipt-reconciliation APIs. Bodies use HTTPS, exact
+assistant origin and no-store responses. `POST /api/admin-assistant/session/renew`
+requires both the old capability identity and a fresh same-actor Rails assertion;
+expiry alone cannot authorize reading or inference. `DELETE` revokes the session.
+Spree tokens, PKCE verifier, integration/provider keys never enter browser storage,
+frame URLs, assigns, transcripts or logs. Native consent remains limited to staff
+who can already manage OAuth applications; no shared owner grant is introduced.
+
+Qualified native MCP writes require exact expiring human approval and atomic Rails
+preconditions. The durable local effect ledger retains unresolved outcomes through
+cancellation, revocation and restarts. Only current native operation authority and
+a terminal receipt can reconcile; client/model assertions cannot release a hold.
+See [execution](workflows.md#native-spree-admin-execution) and
+[recovery](operations.md#admin-unknown-effect-recovery).
+
 ## Retention
 
 | Data | Default retention |

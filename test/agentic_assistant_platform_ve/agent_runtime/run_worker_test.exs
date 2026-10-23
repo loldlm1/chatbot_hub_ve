@@ -32,8 +32,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.RunWorkerTest do
         executor: unquote(executor)
       )
 
-      {:ok, run} =
-        AgentRuntime.enqueue(f.scope, %{profile: "admin", chat_session_id: f.session.id})
+      %{run: run} = AgentRuntime.AdminFixtures.enqueue(f.scope)
 
       assert {:error, :invalid_executor_transition} =
                AgentRuntime.RunWorker.perform(%Oban.Job{args: %{"run_id" => run.id}})

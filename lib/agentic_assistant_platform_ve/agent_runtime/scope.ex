@@ -64,8 +64,27 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Scope do
     if run.chat_turn_id,
       do: AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.authorize!(run, now)
 
-    if is_nil(run.chat_session_id) and run.purpose in ["chat", "child"],
-      do: Repo.rollback(:scope_unavailable)
+    if run.profile == "admin" and run.purpose in ["chat", "child"] do
+      AgenticAssistantPlatformVe.AgentRuntime.Admin.Sessions.local!(
+        run.admin_session_id,
+        run.tenant_id,
+        now
+      )
+
+      unless Repo.exists?(
+               from(c in AgenticAssistantPlatformVe.AgentRuntime.Admin.Conversation,
+                 where:
+                   c.id == ^run.admin_conversation_id and c.session_id == ^run.admin_session_id and
+                     c.tenant_id == ^run.tenant_id and c.status == "active"
+               ),
+               log: false
+             ),
+             do: Repo.rollback(:admin_authorization_required)
+    end
+
+    if is_nil(run.chat_session_id) and is_nil(run.admin_conversation_id) and
+         run.purpose in ["chat", "child"],
+       do: Repo.rollback(:scope_unavailable)
 
     :ok
   end

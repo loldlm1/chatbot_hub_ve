@@ -11,8 +11,8 @@ There is no editable graph or implicit fallback runtime.
 
 `AgentRuntime.Limits.enabled?/0` is the server kill switch and defaults to false.
 The storefront profile is immutable application code with a versioned digest.
-The admin profile returns unavailable until native Spree delegation, tools and
-approvals are implemented in their owning increments. A connected account or
+The immutable admin profile uses native TODO planning, at most two foreground
+read-only children and per-call human review for qualified writes. A connected account or
 model listing does not authorize inference: the exact connection, credential
 version, profile/model/reasoning selection and completed proof must match.
 Live OAuth inference remains unverified and disabled pending eligible account
@@ -139,3 +139,42 @@ Preserve native financial liabilities and their credential evidence. Use a
 matched code/schema/owned database rollback point; reverting Git alone cannot
 reverse data deletion or future commerce effects. No staging/production rollout
 or external-provider capacity proof is implied by local tests.
+
+## Native Spree admin execution
+
+Only current Spree staff already authorized to manage OAuth applications can
+connect. A configured RSA public key verifies a 60-second single-use bootstrap,
+bound to exact HTTPS issuer/audience, tenant UUID alias, store, actor, client and
+nonce. Native public-client S256 consent grants stay encrypted server-side.
+Browser capabilities are digest-backed, held in memory and expire within 15 minutes.
+Renewal requires a fresh Rails bootstrap for the same actor; it rotates the
+capability and fences prior work. Logout/revocation cannot restore an old grant.
+
+The admin tools intersect a freshly discovered, hashed native manifest with
+application policy and current Rails permission checks. Children can read only,
+share the root budgets and cannot spawn descendants. Read tools cover bounded
+resource lookup/search and reporting. Search uses JSON:API sort fields such as
+`-created_at,name`; reports span at most 31 inclusive days and 100 rows.
+Import attachment inspection/status and asynchronous exports remain unavailable:
+the former lack bounded safe output, and export creation changes native state.
+
+The only qualified write is a nondefault stock location's `admin_name`, including
+its customer pickup-label consequence. Its exact resource ID, before/after values,
+action digest and expiry must be shown before an explicit approve/reject decision.
+Native Rails approval is single-use; mutation-time locks recheck current authority
+and the resource state. Tool labels and annotations never grant write authority.
+BeamWeaver checkpoints resume the reviewed call without repeating its first model
+request. Model dispatch, tools and children share the same admitted root limits. Oversized
+model context drops older completed exchanges as complete call/result groups,
+retaining current user input, the newest group and system policy. The model sees
+an omission notice; authoritative state, approval arguments and checkpoints stay
+exact. An oversized required request returns bounded unavailable.
+
+Before dispatch, PostgreSQL stores a content-free effect intent and consumes the
+approval. Timeout, cancellation, lost authority, worker death or a missing response
+cannot establish absence: the root holds its conversation as `blocked_unknown`.
+Recovery never requeues that write. A current staff member with the native
+operation permissions can request its authoritative receipt. Only `applied` or
+`confirmed_not_applied` releases the hold, ending the old run without resending.
+A later write always needs a new preview and approval. Platform owner or trace
+access alone supplies no commerce authority.

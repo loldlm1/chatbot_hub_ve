@@ -9,6 +9,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Run do
     field :tenant_id, :integer
     field :organization_id, :integer
     field :chat_session_id, :integer
+    field :admin_session_id, Ecto.UUID
+    field :admin_conversation_id, Ecto.UUID
+    field :admin_manifest_digest, :string
     field :chat_turn_id, :integer
     field :turn_generation, :integer
     field :conversation_key, :string

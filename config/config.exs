@@ -21,6 +21,7 @@ config :phoenix, :filter_parameters, [
   "verifier",
   "credential",
   "authorization",
+  "assertion",
   "message",
   "content",
   "prompt",
