@@ -83,6 +83,62 @@
       "sha256": {
         "SKILL.md": "f1d88ed129d60fdf0781f1e6585afaaf219d685957988a6be59779b7b5097cdf"
       }
+    },
+    {
+      "name": "typescript-expert",
+      "source_directory": "skills/typescript-expert",
+      "local_directory": ".agents/skills/typescript-expert",
+      "license": "CC-BY-4.0 (guidance); MIT (AAS code/tooling)",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "28ecb5757f53cc357fcbaae6f1fbd046836000deaf2dba83e0f2ab9cb5c0e3f7",
+        "references/tsconfig-strict.json": "baa3936ec045998a5b751166cc118ce9e9c7877f583562e75849f0a1d8bc59ac",
+        "references/typescript-cheatsheet.md": "48e2298805f0f0f1081a2a3637470dac17714f838b6ae594a036a1c5364b6c5a",
+        "references/utility-types.ts": "72c9a65db30be18fa08a7e3fe9335aba271f871e91085ab586d5da49f7a6ca7e",
+        "scripts/ts_diagnostic.py": "5748639b1202052332554151d677dd6b1d2376c4985db08a17ae66561dc228a8"
+      }
+    },
+    {
+      "name": "frontend-security-coder",
+      "source_directory": "skills/frontend-security-coder",
+      "local_directory": ".agents/skills/frontend-security-coder",
+      "license": "CC-BY-4.0",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "e48940b7f66d5d827a6dd1c84dda313ec8b171f134c3032668d475dd6e033447",
+        "resources/implementation-playbook.md": "4fb0cf09132bfc481658f35482452bf89f95703052068d47f93328c0d6a9d4f6"
+      }
+    },
+    {
+      "name": "frontend-design",
+      "source_directory": "skills/frontend-design",
+      "local_directory": ".agents/skills/frontend-design",
+      "license": "Apache-2.0 (bundled; AAS modifications retained)",
+      "modified": false,
+      "sha256": {
+        "LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+        "SKILL.md": "d47f58a1f18f5c7c678d249a4e5b7a6a4083dc48f14ca90f03c1a484c53e0470"
+      }
+    },
+    {
+      "name": "ui-ux-designer",
+      "source_directory": "skills/ui-ux-designer",
+      "local_directory": ".agents/skills/ui-ux-designer",
+      "license": "CC-BY-4.0",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "d3c97a6c052ef48193e883411e3f39745e3ef8a108d7ef7e8c9d2c0c012d557f"
+      }
+    },
+    {
+      "name": "fixing-accessibility",
+      "source_directory": "skills/fixing-accessibility",
+      "local_directory": ".agents/skills/fixing-accessibility",
+      "license": "MIT (ibelick/ui-skills); AAS original additions CC-BY-4.0",
+      "modified": false,
+      "sha256": {
+        "SKILL.md": "e59eb812d22f4057e84a186922646fe7fc214657b6181c4f4de35b9299e1cdcc"
+      }
     }
   ],
   "resource_exceptions": [
@@ -100,12 +156,19 @@
       "skill": "postgres-best-practices",
       "reference": "packages/postgres-best-practices-build",
       "status": "external contributor rebuild tool, not required to read shipped rules"
+    },
+    {
+      "skill": "ui-ux-designer",
+      "reference": "resources/implementation-playbook.md",
+      "status": "absent in pinned upstream; optional detailed examples; use project/source/native guidance"
     }
   ],
   "specific_license_sources": {
     "Supabase-MIT.txt": "https://raw.githubusercontent.com/supabase/agent-skills/c9be0e931b7930f7d02126d04774d904c381e7d7/LICENSE",
     "Apache-2.0.txt": "https://www.apache.org/licenses/LICENSE-2.0.txt",
     "CC-BY-4.0.txt": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
-    "rag-engineer-declaration": "https://github.com/vibeforge1111/vibeship-spawner-skills/blob/70b2e1062fc6a38fce854226c27097a87732cb5f/README.md#L303-L305"
+    "rag-engineer-declaration": "https://github.com/vibeforge1111/vibeship-spawner-skills/blob/70b2e1062fc6a38fce854226c27097a87732cb5f/README.md#L303-L305",
+    "ibelick-ui-skills-MIT.txt": "https://raw.githubusercontent.com/ibelick/ui-skills/b4c5945e89bc3a5253bdf763aad688e6744cfd56/LICENSE",
+    "frontend-design-LICENSE.txt": "https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/4b57740b1048475aeb21d9adfc9ecea0affa97b7/skills/frontend-design/LICENSE.txt"
   }
 }

@@ -22,10 +22,14 @@
   - API propagation: [.agents/skills/cross-platform-contract-propagation-audit/SKILL.md](.agents/skills/cross-platform-contract-propagation-audit/SKILL.md).
   - Retrieval: [.agents/skills/rag-engineer/SKILL.md](.agents/skills/rag-engineer/SKILL.md).
   - Database: [.agents/skills/postgres-best-practices/SKILL.md](.agents/skills/postgres-best-practices/SKILL.md), then the relevant rule.
+- Additional pinned frontend guidance is available for scoped tasks:
+  - Widget TypeScript: [.agents/skills/typescript-expert/SKILL.md](.agents/skills/typescript-expert/SKILL.md); browser security: [.agents/skills/frontend-security-coder/SKILL.md](.agents/skills/frontend-security-coder/SKILL.md).
+  - Visual design: [.agents/skills/frontend-design/SKILL.md](.agents/skills/frontend-design/SKILL.md); broader UX: [.agents/skills/ui-ux-designer/SKILL.md](.agents/skills/ui-ux-designer/SKILL.md).
+  - Accessibility: [.agents/skills/fixing-accessibility/SKILL.md](.agents/skills/fixing-accessibility/SKILL.md).
 - One pinned shared copy per skill; provenance/hashes/licenses are in
   `.agents/skills/UPSTREAM.json` and adjacent notices. Never rewrite upstream
   bytes, duplicate discovery names, refresh automatically or install globally.
-- Upstream Elixir's optional playbook is absent: use project/source guidance.
+- Upstream Elixir and UI/UX optional playbooks are absent: use project/source guidance.
   The Postgres partial-index example resolves to `rules/query-partial-indexes.md`.
 - On-demand discovery is only for a concrete uncovered gap; main owns it.
   Helpers report gaps without installations/cache writes. Missing optional
@@ -77,6 +81,8 @@
   use existing Playwright if historical optional QA guidance is unavailable.
 - Docs-only work: proofread, verify local paths/anchors/references, compare protected
   inputs and `git diff --check`. Reuse passing checks while relevant inputs match.
+  Preserve pinned third-party bytes, including documented upstream whitespace;
+  verify their hashes and report inherited whitespace separately from first-party checks.
 - Before debugging read [operations](docs/operations.md#debugging). Use bounded,
   redacted evidence and validated debug correlation; no secrets to external tools.
   Prefer available local guidance; current technical research uses primary sources.

@@ -2,7 +2,7 @@ Committed shared guidance — upstream originals, unmodified
 
 Source: https://github.com/sickn33/agentic-awesome-skills
 Revision: 4b57740b1048475aeb21d9adfc9ecea0affa97b7
-Only four selected bundles (40 files) are redistributed. UPSTREAM.json records
+Only nine selected bundles (51 files) are redistributed. UPSTREAM.json records
 paths, file hashes, sources and resource exceptions. Project overrides are in
 AGENTS.md and .codex/agents; no upstream bundle file was modified.
 
@@ -33,6 +33,28 @@ Source: https://github.com/supabase/agent-skills
 License verified at c9be0e931b7930f7d02126d04774d904c381e7d7; this is license
 provenance, not a claim identifying the historical revision imported by AAS.
 AAS original additions remain subject to LICENSE-CONTENT where applicable.
+
+typescript-expert: AAS/community guidance; original non-code CC BY 4.0.
+Bundled diagnostic Python and TypeScript code/tooling: AAS MIT (LICENSE).
+Four files in this bundle retain upstream trailing whitespace: SKILL.md,
+references/typescript-cheatsheet.md, references/utility-types.ts and
+scripts/ts_diagnostic.py. Verify their pinned bytes rather than reformatting
+them; apply Git whitespace checks separately to first-party changes.
+frontend-security-coder and ui-ux-designer: AAS/community guidance;
+original non-code CC BY 4.0. Original frontmatter is retained unchanged.
+
+frontend-design: bundled Apache-2.0 text in frontend-design/LICENSE.txt.
+The original SKILL.md records AAS maintainer modifications dated 2026-09-05;
+that statement and all supplied attribution are retained without local edits.
+No additional NOTICE file accompanies this pinned bundle.
+
+fixing-accessibility: MIT, Copyright (c) 2026 Julien Thibeaut.
+Source: https://github.com/ibelick/ui-skills
+Full original notice: licenses/ibelick-ui-skills-MIT.txt, verified at
+b4c5945e89bc3a5253bdf763aad688e6744cfd56. This is license provenance,
+not a claim identifying the historical revision imported by AAS. AAS original
+non-code additions remain subject to LICENSE-CONTENT where applicable.
+Original source/license frontmatter and all supplied attribution are preserved.
 
 All supplied copyright, attribution and disclaimer text remains intact.
 No warranties are provided; see the included licenses for their exact terms.

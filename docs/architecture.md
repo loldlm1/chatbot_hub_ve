@@ -72,7 +72,7 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 
 ## Implemented state and limits
 
-- Technical rename and chunk/keyword search are implemented. Four pinned shared
+- Technical rename and chunk/keyword search are implemented. Nine pinned shared
   skills and two native read-only specialist roles are committed locally.
 - Workflow source compilation, immutable persistence, scoped assignments,
   simulation/evaluation and guarded runtime selection are implemented. Live
