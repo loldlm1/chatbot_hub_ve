@@ -43,7 +43,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
   defmodule RefreshClaim do
     @moduledoc false
     @derive {Inspect, only: [:connection_id]}
-    defstruct [:connection_id, :scope, :version, :lease, :credentials]
+    defstruct [:connection_id, :scope, :version, :lease, :credentials, :owner, :job_id]
   end
 
   @doc false
@@ -352,12 +352,22 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
   end
 
   @doc false
-  def claim_refresh(scope) do
+  def claim_refresh(scope), do: claim_refresh(nil, scope, nil, nil)
+
+  @doc false
+  def claim_refresh(ref, scope, id, version) do
     result =
       Repo.transaction(
         fn ->
+          refresh_owner!(ref)
           attrs = active_scope!(scope)
           connection = fetch_locked(attrs, "openai")
+          # Session time can expire while waiting for scope/connection locks.
+          refresh_owner!(ref)
+
+          unless is_nil(ref) or
+                   (connection && connection.id == id && connection.auth_version == version),
+                 do: Repo.rollback(:stale_provider_registration)
 
           unless connection && connection.auth_mode == "oauth" &&
                    connection.status in ["ready", "pending_proof"] &&
@@ -377,7 +387,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
 
               persist!(connection, %{
                 refresh_lease: lease,
-                refresh_until: DateTime.add(DateTime.utc_now(), 30)
+                # Refresh and optional JWKS each have bounded connect/receive timeouts.
+                refresh_until: DateTime.add(DateTime.utc_now(), 60)
               })
 
               %RefreshClaim{
@@ -385,7 +396,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
                 scope: scope,
                 version: connection.auth_version,
                 lease: lease,
-                credentials: Jason.decode!(connection.encrypted_credentials)
+                credentials: Jason.decode!(connection.encrypted_credentials),
+                owner: ref
               }
           end
         end,
@@ -398,6 +410,9 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
     end
   end
 
+  defp refresh_owner!(nil), do: :ok
+  defp refresh_owner!(ref), do: authorize!(ref)
+
   defp expired_refresh?(connection),
     do:
       is_nil(connection.refresh_until) or
@@ -408,6 +423,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
       persist!(connection, %{
         status: "reauthorization_required",
         encrypted_credentials: nil,
+        proofs: %{},
         auth_version: connection.auth_version + 1,
         refresh_lease: nil,
         refresh_until: nil
@@ -417,14 +433,18 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
   def finish_refresh(%RefreshClaim{} = claim, result) do
     Repo.transaction(
       fn ->
+        refresh_owner!(claim.owner)
         attrs = active_scope!(claim.scope)
         connection = fetch_locked(attrs, "openai")
+        refresh_owner!(claim.owner)
 
         unless connection && connection.id == claim.connection_id &&
                  connection.auth_version == claim.version &&
                  connection.refresh_lease == claim.lease,
                do: Repo.rollback(:stale_provider_registration)
 
+        lock_refresh_job!(claim, connection)
+        refresh_owner!(claim.owner)
         result = if expired_refresh?(connection), do: {:error, :expired_refresh}, else: result
 
         case result do
@@ -432,16 +452,20 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
             persist!(connection, %{
               encrypted_credentials: Jason.encode!(grant.credentials),
               expires_at: grant.expires_at,
+              status: "pending_proof",
+              proofs: %{},
               auth_version: connection.auth_version + 1,
               refresh_lease: nil,
               refresh_until: nil
             })
+            |> record_refresh_version!(claim)
             |> public()
 
           {:error, _} ->
             persist!(connection, %{
               status: "reauthorization_required",
               encrypted_credentials: nil,
+              proofs: %{},
               auth_version: connection.auth_version + 1,
               refresh_lease: nil,
               refresh_until: nil
@@ -451,6 +475,52 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
         end
       end,
       log: false
+    )
+  end
+
+  defp lock_refresh_job!(%RefreshClaim{job_id: nil}, _connection), do: :ok
+
+  defp lock_refresh_job!(claim, connection) do
+    query = refresh_job_query(claim, connection)
+
+    unless Repo.one(from(j in query, select: j.id, lock: "FOR UPDATE"), log: false),
+      do: Repo.rollback(:provider_refresh_unavailable)
+
+    :ok
+  end
+
+  defp record_refresh_version!(connection, %RefreshClaim{job_id: nil}), do: connection
+
+  defp record_refresh_version!(connection, %RefreshClaim{} = claim) do
+    metadata = %{"completed_version" => connection.auth_version}
+
+    query =
+      from(j in refresh_job_query(claim, connection),
+        update: [set: [meta: fragment("? || ?", j.meta, type(^metadata, :map))]]
+      )
+
+    unless match?({1, _}, Repo.update_all(query, [], log: false)),
+      do: Repo.rollback(:provider_refresh_unavailable)
+
+    connection
+  end
+
+  defp refresh_job_query(%RefreshClaim{owner: %OwnerSession{} = owner} = claim, connection) do
+    binding = %{
+      "owner_id" => owner.owner_id,
+      "session_id" => owner.session_id,
+      "connection_id" => claim.connection_id,
+      "version" => claim.version,
+      "tenant_id" => connection.tenant_id,
+      "organization_id" => connection.organization_id
+    }
+
+    worker = Oban.Worker.to_string(AgenticAssistantPlatformVe.Workers.ProviderRefreshWorker)
+
+    from(j in Oban.Job,
+      where: j.id == ^claim.job_id and j.worker == ^worker,
+      where: j.state in ["available", "scheduled", "retryable", "executing"],
+      where: fragment("? @> ?", j.args, type(^binding, :map))
     )
   end
 

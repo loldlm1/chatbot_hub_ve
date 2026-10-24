@@ -221,4 +221,66 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionActivityTe
     assert row.activity.proofs["storefront"] == :verified
     assert row.activity.availability == :expired
   end
+
+  test "refresh progress is bound to initiating session and actual completed credential version",
+       f do
+    c = Repo.update!(Ecto.Changeset.change(f.connection, auth_mode: "oauth"))
+
+    {:ok, job} =
+      AgenticAssistantPlatformVe.Workers.ProviderRefreshWorker.enqueue(
+        f.ref,
+        f.scope,
+        c.id,
+        c.auth_version
+      )
+
+    assert {:ok, %{connections: [row], pending?: true}} =
+             ConnectionActivity.snapshot(f.ref, f.scope)
+
+    assert row.activity.refresh == :queued
+    {:ok, other} = Connections.owner_session(Accounts.generate_user_session_token(f.owner))
+
+    assert {:ok, %{connections: [row], pending?: false}} =
+             ConnectionActivity.snapshot(other, f.scope)
+
+    assert row.activity.refresh == :idle
+    Repo.update!(Ecto.Changeset.change(job, state: "executing"))
+    assert {:ok, %{connections: [row]}} = ConnectionActivity.snapshot(f.ref, f.scope)
+    assert row.activity.refresh == :running
+    c = Repo.update!(Ecto.Changeset.change(c, auth_version: c.auth_version + 1))
+
+    Repo.update!(
+      Ecto.Changeset.change(Repo.reload!(job),
+        state: "executing",
+        meta: %{"completed_version" => c.auth_version}
+      )
+    )
+
+    assert {:ok, %{connections: [row], pending?: true}} =
+             ConnectionActivity.snapshot(f.ref, f.scope)
+
+    assert row.activity.refresh == :running
+    Repo.update!(Ecto.Changeset.change(Repo.reload!(job), state: "completed"))
+
+    assert {:ok, %{connections: [row], pending?: false}} =
+             ConnectionActivity.snapshot(f.ref, f.scope)
+
+    assert row.activity.refresh == :completed
+    Repo.update!(Ecto.Changeset.change(c, auth_version: c.auth_version + 1))
+    assert {:ok, %{connections: [row]}} = ConnectionActivity.snapshot(f.ref, f.scope)
+    assert row.activity.refresh == :idle
+  end
+
+  test "an expired refresh lease requires reconnection rather than endless refreshing", f do
+    Repo.update!(
+      Ecto.Changeset.change(f.connection,
+        auth_mode: "oauth",
+        refresh_lease: Ecto.UUID.generate(),
+        refresh_until: DateTime.add(DateTime.utc_now(), -1)
+      )
+    )
+
+    assert {:ok, %{connections: [row]}} = ConnectionActivity.snapshot(f.ref, f.scope)
+    assert row.activity.availability == :reauthorization
+  end
 end

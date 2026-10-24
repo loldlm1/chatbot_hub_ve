@@ -12,7 +12,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionActivity d
     ProviderConnection
   }
 
-  alias AgenticAssistantPlatformVe.Workers.ProviderCatalogWorker
+  alias AgenticAssistantPlatformVe.Workers.{ProviderCatalogWorker, ProviderRefreshWorker}
 
   @doc "Projects current account choices and exactly bound asynchronous activity."
   def snapshot(%Connections.OwnerSession{} = ref, scope) do
@@ -37,7 +37,14 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionActivity d
           Enum.map(connections, fn c ->
             discovery = discovery(ref, c)
             proofs = Map.new(["storefront", "admin"], &{&1, proof(ref, c, &1, now)})
-            activity = %{discovery: discovery, proofs: proofs, availability: availability(c, now)}
+
+            activity = %{
+              discovery: discovery,
+              refresh: refresh(ref, c),
+              proofs: proofs,
+              availability: availability(c, now)
+            }
+
             public |> Enum.find(&(&1.id == c.id)) |> Map.put(:activity, activity)
           end)
 
@@ -47,6 +54,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionActivity d
           oauth == :pending or
             Enum.any?(rows, fn r ->
               r.activity.discovery in [:queued, :running] or
+                r.activity.refresh in [:queued, :running] or
+                r.activity.availability == :refreshing or
                 Enum.any?(r.activity.proofs, fn {_, v} -> v in [:queued, :running] end)
             end)
 
@@ -81,6 +90,39 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionActivity d
         log: false
       )
 
+    job_status(state)
+  end
+
+  defp refresh(ref, c) do
+    binding = %{
+      "owner_id" => ref.owner_id,
+      "session_id" => ref.session_id,
+      "connection_id" => c.id,
+      "tenant_id" => c.tenant_id,
+      "organization_id" => c.organization_id
+    }
+
+    version = Integer.to_string(c.auth_version)
+    worker = Oban.Worker.to_string(ProviderRefreshWorker)
+
+    state =
+      Repo.one(
+        from(j in Oban.Job,
+          where: j.worker == ^worker and fragment("? @> ?", j.args, type(^binding, :map)),
+          where:
+            fragment("?->>'version'", j.args) == ^version or
+              fragment("?->>'completed_version'", j.meta) == ^version,
+          order_by: [desc: j.id],
+          limit: 1,
+          select: j.state
+        ),
+        log: false
+      )
+
+    job_status(state)
+  end
+
+  defp job_status(state) do
     case state do
       s when s in ["available", "scheduled", "retryable"] -> :queued
       "executing" -> :running
@@ -190,6 +232,10 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionActivity d
         :disabled
 
       c.status == "reauthorization_required" ->
+        :reauthorization
+
+      not is_nil(c.refresh_lease) and
+          (is_nil(c.refresh_until) or DateTime.compare(c.refresh_until, now) != :gt) ->
         :reauthorization
 
       not is_nil(c.refresh_lease) ->

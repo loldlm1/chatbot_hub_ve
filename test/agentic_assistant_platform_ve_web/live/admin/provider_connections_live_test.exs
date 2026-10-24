@@ -159,6 +159,102 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.ProviderConnectionsLiveTest do
            )
   end
 
+  test "owner renews OAuth asynchronously and must explicitly verify the new version", %{
+    conn: conn
+  } do
+    {view, c} = catalog_view(conn)
+    c = Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.ProviderConnection, c.id)
+
+    c =
+      Repo.update!(
+        Ecto.Changeset.change(c,
+          auth_mode: "oauth",
+          expires_at: DateTime.add(DateTime.utc_now(:second), -1)
+        )
+      )
+
+    render_click(view, "provider:reload")
+    assert render(view) =~ "OpenAI session expired"
+    view |> element("#provider-refresh-#{c.id}") |> render_click()
+    assert render(view) =~ "Session refresh queued"
+    watch = :sys.get_state(view.pid).socket.private.provider_poll
+    job = Repo.one!(Oban.Job)
+    assert job.args["version"] == c.auth_version
+    refute inspect(job.args) =~ "PRIVATE"
+
+    c =
+      Repo.update!(
+        Ecto.Changeset.change(c,
+          auth_version: c.auth_version + 1,
+          status: "pending_proof",
+          proofs: %{},
+          expires_at: DateTime.add(DateTime.utc_now(:second), 3600)
+        )
+      )
+
+    Repo.update!(
+      Ecto.Changeset.change(job,
+        state: "completed",
+        meta: %{"completed_version" => c.auth_version}
+      )
+    )
+
+    send(view.pid, {:provider_poll, watch.generation})
+    assert render(view) =~ "Session refreshed. Verify each selected profile again."
+    assert Repo.aggregate(AgenticAssistantPlatformVe.AgentRuntime.Run, :count) == 0
+    assert :sys.get_state(view.pid).socket.private.provider_poll.kind == :expiry
+
+    render_click(view, "provider:refresh", %{
+      "id" => to_string(c.id),
+      "version" => to_string(c.auth_version - 1)
+    })
+
+    assert Repo.aggregate(Oban.Job, :count) == 1
+  end
+
+  test "idle OAuth readiness expires automatically with one cancellable timer", %{conn: conn} do
+    {view, c} = catalog_view(conn)
+    c = Repo.get!(AgenticAssistantPlatformVe.AgentRuntime.Inference.ProviderConnection, c.id)
+
+    c =
+      Repo.update!(
+        Ecto.Changeset.change(c,
+          auth_mode: "oauth",
+          expires_at: DateTime.add(DateTime.utc_now(:second), 3600)
+        )
+      )
+
+    render_click(view, "provider:reload")
+    watch = :sys.get_state(view.pid).socket.private.provider_poll
+    assert watch.kind == :expiry
+
+    Repo.update!(
+      Ecto.Changeset.change(c, expires_at: DateTime.add(DateTime.utc_now(:second), -1))
+    )
+
+    send(view.pid, {:provider_poll, watch.generation})
+    assert render(view) =~ "OpenAI session expired"
+    assert :sys.get_state(view.pid).socket.private.provider_poll == nil
+    assert Process.read_timer(watch.timer) == false
+  end
+
+  @tag :expiry_edge
+  test "a usable snapshot that expires before timer scheduling gets an immediate recheck" do
+    alias AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI
+    now = DateTime.utc_now()
+
+    row = %{
+      auth_mode: "oauth",
+      expires_at: DateTime.add(now, -1),
+      activity: %{availability: :ready}
+    }
+
+    assert ProviderConnectionsUI.expiry_delay([row], now) == 0
+
+    assert ProviderConnectionsUI.expiry_delay([put_in(row.activity.availability, :expired)], now) ==
+             nil
+  end
+
   defp catalog_view(conn) do
     owner = operator_fixture()
     tenant = tenant_fixture()

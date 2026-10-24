@@ -151,6 +151,30 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
     end
   end
 
+  def event("refresh", %{"id" => id, "version" => version}, socket)
+      when is_binary(id) and is_binary(version) do
+    with true <- transport_ready?(),
+         {id, ""} <- Integer.parse(id),
+         {version, ""} <- Integer.parse(version),
+         {:ok, _} <-
+           AgenticAssistantPlatformVe.Workers.ProviderRefreshWorker.enqueue(
+             ref(socket),
+             socket.assigns.provider_scope,
+             id,
+             version
+           ) do
+      reload(
+        put_flash(
+          socket,
+          :info,
+          "Session refresh queued. Verify each selected profile again after renewal."
+        )
+      )
+    else
+      _ -> failed(socket)
+    end
+  end
+
   def event("reload", _, socket), do: reload(socket)
 
   def event("prove", %{"id" => id, "profile" => profile}, socket) do
@@ -242,19 +266,44 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
     expired = pending and System.monotonic_time(:millisecond) >= deadline
     socket = assign(socket, :provider_poll_expired, expired)
 
-    if pending and not expired and connected?(socket) do
-      generation = make_ref()
-      timer = Process.send_after(self(), {:provider_poll, generation}, 1_500)
-
-      put_private(socket, :provider_poll, %{
-        generation: generation,
-        timer: timer,
-        scope: socket.assigns.provider_scope,
-        deadline: deadline
-      })
-    else
-      socket
+    cond do
+      not connected?(socket) -> socket
+      pending and not expired -> schedule(socket, 1_500, deadline, :activity)
+      not pending -> watch_expiry(socket)
+      true -> socket
     end
+  end
+
+  defp watch_expiry(socket) do
+    case expiry_delay(socket.assigns.provider_connections, DateTime.utc_now()) do
+      nil -> socket
+      delay -> schedule(socket, delay, nil, :expiry)
+    end
+  end
+
+  @doc false
+  def expiry_delay(rows, now) do
+    delays =
+      for row <- rows,
+          row.auth_mode == "oauth",
+          row.activity.availability in [:ready, :unverified],
+          not is_nil(row.expires_at),
+          do: max(0, DateTime.diff(row.expires_at, now, :millisecond) + 25)
+
+    Enum.min(delays, fn -> nil end)
+  end
+
+  defp schedule(socket, delay, deadline, kind) do
+    generation = make_ref()
+    timer = Process.send_after(self(), {:provider_poll, generation}, delay)
+
+    put_private(socket, :provider_poll, %{
+      generation: generation,
+      timer: timer,
+      scope: socket.assigns.provider_scope,
+      deadline: deadline,
+      kind: kind
+    })
   end
 
   defp stop_poll(socket) do
@@ -334,6 +383,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
     do: "Discovery unavailable. Check account access, then try again."
 
   defp discovery_label(_), do: "Discover the account models to load current choices."
+  defp refresh_label(:queued), do: "Session refresh queued"
+  defp refresh_label(:running), do: "Refreshing OpenAI session"
+  defp refresh_label(:completed), do: "Session refreshed. Verify each selected profile again."
+  defp refresh_label(:unavailable), do: "Session refresh unavailable. Check connection status."
+  defp refresh_label(_), do: ""
+
   defp proof_label(:verified), do: "Verified for this credential version"
   defp proof_label(:queued), do: "Verification queued"
   defp proof_label(:running), do: "Verifying inference"
@@ -524,6 +579,23 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
           <p role="status" id={"provider-discovery-#{row.id}"}>
             {discovery_label(row.activity.discovery)}
           </p>
+          <p :if={row.auth_mode == "oauth"} role="status" id={"provider-refresh-status-#{row.id}"}>
+            {refresh_label(row.activity.refresh)}
+          </p>
+          <button
+            :if={row.provider == "openai" && row.auth_mode == "oauth"}
+            id={"provider-refresh-#{row.id}"}
+            class="btn btn-sm"
+            phx-click="provider:refresh"
+            phx-value-id={row.id}
+            phx-value-version={row.auth_version}
+            disabled={
+              row.status not in ["ready", "pending_proof"] || row.activity.availability == :refreshing ||
+                row.activity.refresh in [:queued, :running]
+            }
+          >
+            Refresh OpenAI session
+          </button>
           <p>{length(row.catalog["models"])} available account models</p>
           <div :for={{profile, selection} <- row.selections}>
             <p>{profile}: {selection["model"]} / {selection["reasoning"]}</p>

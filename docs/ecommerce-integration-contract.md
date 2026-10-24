@@ -48,7 +48,11 @@ HTTP127.0.0.1 callback carries only the official authorization exchange, never
 assistant content. JWT signature/issuer/audience/nonce and granted inference
 scopes are verified before encrypted storage. Expired or ambiguous rotating
 refreshes require reauthorization; late completion cannot restore a replaced
-connection. Registration/model discovery never sets a completed-inference proof.
+connection. Owner-requested renewal is a one-shot durable job bound to the current
+session, scope, connection and credential version at claim and adoption. Network
+work holds no application transaction. Successful rotation keeps current choices,
+clears old proofs and requires explicit profile verification. Registration/model
+discovery never sets a completed-inference proof.
 
 The Vault uses OTP AES256GCM with fresh IVs and authenticated failure handling,
 preserving the previous GCM envelope/key configuration. Real credentials require

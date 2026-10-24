@@ -56,11 +56,21 @@ normalizes native reasoning-effort objects and explicit parallel-tool support;
 unknown capabilities, hidden models and unsupported transport efforts stay unavailable.
 Rediscovery preserves only unchanged exact selections and valid current proofs.
 Model selection and account connection remain pending until completed inference is verified.
+Use **Refresh OpenAI session** to request a one-shot background renewal, including
+before expiry. Progress is bound to the current owner session and exact credential
+version; page updates never renew or verify automatically. Successful renewal keeps
+the current catalog/choices but clears old proofs: explicitly verify storefront
+and admin again. Unknown, abandoned or expired rotating refreshes require sign-in;
+they never replay a potentially consumed refresh token. Expiry updates even on an
+idle panel; reconnect if the saved refresh grant is no longer accepted.
 Local real acceptance on 2026-10-24 completed exact storefront gpt-6-luna/low
 and admin gpt-6.1-sol/medium proofs through saved official OAuth. A real widget
 conversation used lexical catalog retrieval, live facts and one grounded product
 card; a native staff-authorized admin conversation read products using MCP.
-No commerce mutation or OpenRouter fallback was used. Credential rotation requires
+Native owner-requested renewal then completed fresh proofs for both exact profiles
+under the new credential version. Each proof recorded one actual completed OpenAI
+send; saved catalog and selections survived renewal. No commerce mutation or
+OpenRouter fallback was used. Credential rotation requires
 fresh proofs; expired credentials cannot send despite a historical proof.
 A Plus login alone does not establish hosted commercial eligibility.
 

@@ -24,12 +24,23 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Registration do
 
   def refresh(scope, client \\ OAuthHTTP) do
     with {:ok, claim} <- Connections.claim_refresh(scope) do
-      result = refresh_grant(claim.credentials, client)
+      finish_refresh(claim, client)
+    end
+  end
 
-      case Connections.finish_refresh(claim, result) do
-        {:ok, :reauthorization_required} -> {:error, :reauthorization_required}
-        other -> other
-      end
+  @doc "Refreshes only the exact registration explicitly requested by a current owner."
+  def refresh(ref, scope, id, version, client \\ OAuthHTTP, opts \\ []) do
+    with {:ok, claim} <- Connections.claim_refresh(ref, scope, id, version) do
+      finish_refresh(%{claim | job_id: Keyword.get(opts, :job_id)}, client)
+    end
+  end
+
+  defp finish_refresh(claim, client) do
+    result = refresh_grant(claim.credentials, client)
+
+    case Connections.finish_refresh(claim, result) do
+      {:ok, :reauthorization_required} -> {:error, :reauthorization_required}
+      other -> other
     end
   end
 

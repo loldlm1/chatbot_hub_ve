@@ -90,7 +90,9 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 - Provider connections and completed exact profile proofs are separate evidence.
   Official Sign in with ChatGPT uses public Responses. Unverified OAuth connections
   remain disabled; commercial eligibility and actual model/reasoning availability
-  are external gates. Explicit API keys and owner-enabled OpenRouter use the same
+  are external gates. Owner-requested durable renewal clears old proofs and
+  requires fresh exact-profile verification; idle readiness expires automatically.
+  Explicit API keys and owner-enabled OpenRouter use the same
   application boundary without borrowing another owner's credentials or funds.
 - Scoped diagnostics project native runs and actual sends. Usage/cost retain
   unknowns and coverage. Durable usage jobs cannot undo the financial ledger.

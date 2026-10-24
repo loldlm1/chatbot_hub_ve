@@ -126,6 +126,200 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionsRaceTest 
              unboxed(fn -> Connections.resolve({:tenant, fixture.tenant.id}, :openai) end)
   end
 
+  for phase <- [:claim, :adoption] do
+    test "refresh #{phase} rechecks session expiry after a connection lock wait", f do
+      alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{ProviderConnection, TokenGrant}
+      parent = self()
+
+      {c, claim, expiry} =
+        unboxed(fn ->
+          {:ok, public} =
+            Connections.put_api_key(f.ref, {:tenant, f.tenant.id}, :openai, "SYNTHETIC")
+
+          c =
+            Repo.get!(ProviderConnection, public.id)
+            |> Ecto.Changeset.change(
+              auth_mode: "oauth",
+              encrypted_credentials: Jason.encode!(%{"refresh_token" => "SYNTHETIC"})
+            )
+            |> Repo.update!()
+
+          claim =
+            if unquote(phase) == :adoption do
+              {:ok, claim} =
+                Connections.claim_refresh(f.ref, {:tenant, f.tenant.id}, c.id, c.auth_version)
+
+              claim
+            end
+
+          expiry = DateTime.add(DateTime.utc_now(:second), 2)
+
+          Repo.update_all(from(t in UserToken, where: t.id == ^f.ref.session_id),
+            set: [expires_at: expiry]
+          )
+
+          {c, claim, expiry}
+        end)
+
+      holder =
+        Task.async(fn ->
+          unboxed(fn ->
+            Repo.transaction(fn ->
+              Repo.one!(from(c in ProviderConnection, where: c.id == ^c.id, lock: "FOR UPDATE"),
+                log: false
+              )
+
+              send(parent, {:holding_refresh_row, self()})
+
+              receive do
+                :release_refresh_row -> :ok
+              after
+                5_000 -> raise "refresh lock timed out"
+              end
+            end)
+          end)
+        end)
+
+      assert_receive {:holding_refresh_row, holding}, 5_000
+
+      waiting =
+        Task.async(fn ->
+          unboxed(fn ->
+            [[pid]] = Repo.query!("SELECT pg_backend_pid()", [], log: false).rows
+            send(parent, {:refresh_backend, pid})
+
+            if unquote(phase) == :claim do
+              Connections.claim_refresh(f.ref, {:tenant, f.tenant.id}, c.id, c.auth_version)
+            else
+              grant = %TokenGrant{
+                credentials: %{"access_token" => "NEVER-ADOPT"},
+                expires_at: DateTime.add(DateTime.utc_now(:second), 3600)
+              }
+
+              Connections.finish_refresh(claim, {:ok, grant})
+            end
+          end)
+        end)
+
+      assert_receive {:refresh_backend, pid}, 5_000
+      blocked = wait_for_block(pid)
+      wait_until_expired(expiry)
+      send(holding, :release_refresh_row)
+      assert blocked
+      assert {:ok, :ok} = Task.await(holder, 5_000)
+      assert {:error, :unauthorized} = Task.await(waiting, 5_000)
+      stored = unboxed(fn -> Repo.reload!(c) end)
+      assert stored.auth_version == c.auth_version
+      refute stored.encrypted_credentials =~ "NEVER-ADOPT"
+    end
+  end
+
+  for expiry_kind <- [:session, :lease] do
+    test "refresh adoption rechecks #{expiry_kind} expiry after a job metadata lock wait", f do
+      alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{ProviderConnection, TokenGrant}
+      alias AgenticAssistantPlatformVe.Workers.ProviderRefreshWorker
+      parent = self()
+
+      {c, job, claim, expiry} =
+        unboxed(fn ->
+          scope = {:tenant, f.tenant.id}
+          {:ok, public} = Connections.put_api_key(f.ref, scope, :openai, "SYNTHETIC")
+
+          c =
+            Repo.get!(ProviderConnection, public.id)
+            |> Ecto.Changeset.change(
+              auth_mode: "oauth",
+              encrypted_credentials: Jason.encode!(%{"refresh_token" => "SYNTHETIC"})
+            )
+            |> Repo.update!()
+
+          {:ok, job} = ProviderRefreshWorker.enqueue(f.ref, scope, c.id, c.auth_version)
+          job = Repo.update!(Ecto.Changeset.change(job, state: "executing"))
+          {:ok, claim} = Connections.claim_refresh(f.ref, scope, c.id, c.auth_version)
+
+          expiry =
+            if unquote(expiry_kind) == :session,
+              do: DateTime.add(DateTime.utc_now(:second), 2),
+              else: DateTime.add(DateTime.utc_now(), 2)
+
+          if unquote(expiry_kind) == :session do
+            Repo.update_all(from(t in UserToken, where: t.id == ^f.ref.session_id),
+              set: [expires_at: expiry]
+            )
+          else
+            Repo.update!(Ecto.Changeset.change(Repo.reload!(c), refresh_until: expiry))
+          end
+
+          {c, job, %{claim | job_id: job.id}, expiry}
+        end)
+
+      on_exit(fn ->
+        unboxed(fn -> Repo.delete_all(from(j in Oban.Job, where: j.id == ^job.id)) end)
+      end)
+
+      holder =
+        Task.async(fn ->
+          unboxed(fn ->
+            Repo.transaction(fn ->
+              Repo.one!(from(j in Oban.Job, where: j.id == ^job.id, lock: "FOR UPDATE"),
+                log: false
+              )
+
+              send(parent, {:holding_refresh_job, self()})
+
+              receive do
+                :release_refresh_job -> :ok
+              after
+                5_000 -> raise "refresh job lock timed out"
+              end
+            end)
+          end)
+        end)
+
+      assert_receive {:holding_refresh_job, holding}, 5_000
+
+      waiting =
+        Task.async(fn ->
+          unboxed(fn ->
+            [[pid]] = Repo.query!("SELECT pg_backend_pid()", [], log: false).rows
+            send(parent, {:refresh_job_backend, pid})
+
+            grant = %TokenGrant{
+              credentials: %{"access_token" => "NEVER-ADOPT"},
+              expires_at: DateTime.add(DateTime.utc_now(:second), 3600)
+            }
+
+            Connections.finish_refresh(claim, {:ok, grant})
+          end)
+        end)
+
+      assert_receive {:refresh_job_backend, pid}, 5_000
+      blocked = wait_for_block(pid)
+      wait_until_expired(expiry)
+      send(holding, :release_refresh_job)
+      assert blocked
+      assert {:ok, :ok} = Task.await(holder, 5_000)
+      result = Task.await(waiting, 5_000)
+
+      if unquote(expiry_kind) == :session,
+        do: assert(result == {:error, :unauthorized}),
+        else: assert(result == {:ok, :reauthorization_required})
+
+      stored = unboxed(fn -> Repo.reload!(c) end)
+      refute (stored.encrypted_credentials || "") =~ "NEVER-ADOPT"
+      refute Map.has_key?(unboxed(fn -> Repo.reload!(job) end).meta, "completed_version")
+    end
+  end
+
+  defp wait_until_expired(expiry) do
+    if DateTime.compare(DateTime.utc_now(), expiry) == :lt do
+      receive do
+      after
+        10 -> wait_until_expired(expiry)
+      end
+    end
+  end
+
   defp attach_barrier(parent, predicate) do
     id = {__MODULE__, make_ref()}
 
