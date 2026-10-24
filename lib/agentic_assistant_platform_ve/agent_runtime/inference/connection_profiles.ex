@@ -41,9 +41,14 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ConnectionProfiles d
                ModelCatalog.select(current.catalog["models"] || [], model, reasoning) do
           selection = Map.new(selection, fn {key, value} -> {to_string(key), value} end)
 
+          proofs =
+            if selection == current.selections[profile] and ProfileProof.valid?(current, profile),
+              do: current.proofs,
+              else: Map.delete(current.proofs, profile)
+
           changes = %{
             selections: Map.put(current.selections, profile, selection),
-            proofs: Map.delete(current.proofs, profile)
+            proofs: proofs
           }
 
           candidate = struct(current, changes)

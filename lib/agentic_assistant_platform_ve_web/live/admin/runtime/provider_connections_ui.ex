@@ -11,6 +11,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
 
   alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{
     Connections,
+    ConnectionActivity,
     ConnectionProfiles,
     Allowances,
     ProofRuns,
@@ -33,26 +34,25 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
 
     socket
     |> put_private(:provider_owner_session, ref)
+    |> put_private(:provider_poll, nil)
     |> assign(
       provider_scope: nil,
       provider_transport_ready: transport_ready?(),
       provider_scopes: scopes,
       provider_connections: [],
+      provider_drafts: %{},
+      provider_poll_expired: false,
       provider_allowance: nil,
       provider_authorize_url: nil
     )
   end
 
   def event("scope", %{"scope" => value}, socket) do
-    with {:ok, scope} <- parse_scope(value),
-         {:ok, rows} <- Connections.list(ref(socket), scope) do
-      {:noreply,
-       assign(socket,
-         provider_scope: scope,
-         provider_connections: rows,
-         provider_allowance: allowance(ref(socket), scope),
-         provider_authorize_url: nil
-       )}
+    with {:ok, scope} <- parse_scope(value) do
+      socket
+      |> stop_poll()
+      |> assign(provider_scope: scope, provider_drafts: %{}, provider_authorize_url: nil)
+      |> reload()
     else
       _ -> failed(socket)
     end
@@ -81,7 +81,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
          {:ok, callback} <- OAuthLoopback.callback_uri(),
          {:ok, public} <-
            Connections.begin_oauth(ref(socket), socket.assigns.provider_scope, callback) do
-      {:noreply, assign(socket, :provider_authorize_url, public.authorize_url)}
+      reload(assign(socket, :provider_authorize_url, public.authorize_url))
     else
       _ -> failed(socket)
     end
@@ -92,6 +92,23 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
          do:
            result(socket, Connections.disconnect(ref(socket), socket.assigns.provider_scope, id)),
          else: (_ -> failed(socket))
+  end
+
+  def event(
+        "draft",
+        %{"connection_id" => id} = params,
+        socket
+      ) do
+    case Enum.find(socket.assigns.provider_connections, &(to_string(&1.id) == id)) do
+      nil ->
+        failed(socket)
+
+      row ->
+        draft = draft(row, Map.take(params, ~w(profile model reasoning)))
+
+        {:noreply,
+         assign(socket, :provider_drafts, Map.put(socket.assigns.provider_drafts, row.id, draft))}
+    end
   end
 
   def event(
@@ -128,12 +145,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
              ref(socket),
              connection
            ) do
-      {:noreply,
-       put_flash(
-         socket,
-         :info,
-         "Model discovery queued. Refresh connection status after completion."
-       )}
+      reload(put_flash(socket, :info, "Model discovery queued. Status updates automatically."))
     else
       _ -> failed(socket)
     end
@@ -145,12 +157,9 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
     with true <- transport_ready?(),
          {id, ""} <- Integer.parse(id),
          {:ok, _run} <- ProofRuns.enqueue(ref(socket), socket.assigns.provider_scope, id, profile) do
-      {:noreply,
-       put_flash(
-         socket,
-         :info,
-         "Inference verification queued. Refresh connection status after completion."
-       )}
+      reload(
+        put_flash(socket, :info, "Inference verification queued. Status updates automatically.")
+      )
     else
       _ -> failed(socket)
     end
@@ -166,21 +175,186 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
   def event(_, _, socket), do: failed(socket)
 
   defp result(socket, {:ok, _}), do: reload(assign(socket, :provider_authorize_url, nil))
+
+  defp result(socket, {:error, reason})
+       when reason in [
+              :unsupported_model,
+              :unsupported_reasoning,
+              :unsupported_tools,
+              :unsupported_context
+            ],
+       do:
+         {:noreply,
+          put_flash(
+            socket,
+            :error,
+            "Choose an available account model and a supported reasoning level. Discover models again if the account changed."
+          )}
+
   defp result(socket, _), do: failed(socket)
 
-  defp reload(socket) do
-    case Connections.list(ref(socket), socket.assigns.provider_scope) do
-      {:ok, rows} ->
-        {:noreply,
-         assign(socket,
-           provider_connections: rows,
-           provider_allowance: allowance(ref(socket), socket.assigns.provider_scope)
-         )}
+  defp reload(socket), do: refresh(stop_poll(socket), nil)
+
+  defp refresh(socket, deadline) do
+    case ConnectionActivity.snapshot(ref(socket), socket.assigns.provider_scope) do
+      {:ok, %{connections: rows, oauth: oauth, pending?: pending}} ->
+        drafts = Map.new(rows, &{&1.id, draft(&1, socket.assigns.provider_drafts[&1.id] || %{})})
+        url = if oauth == :pending, do: socket.assigns.provider_authorize_url
+
+        socket =
+          assign(socket,
+            provider_connections: rows,
+            provider_drafts: drafts,
+            provider_authorize_url: url,
+            provider_allowance: allowance(ref(socket), socket.assigns.provider_scope)
+          )
+
+        {:noreply, watch(socket, pending, deadline)}
+
+      {:error, :unauthorized} ->
+        {:noreply, socket |> clear_scope() |> redirect(to: ~p"/admin/login")}
 
       _ ->
-        failed(socket)
+        failed(clear_scope(socket))
     end
   end
+
+  def info({:provider_poll, generation}, socket) do
+    case socket.private[:provider_poll] do
+      %{generation: ^generation, scope: scope, deadline: deadline}
+      when scope == socket.assigns.provider_scope ->
+        refresh(stop_poll(socket), deadline)
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def info(_, socket), do: {:noreply, socket}
+
+  def teardown(socket) do
+    stop_poll(socket)
+    :ok
+  end
+
+  defp watch(socket, pending, deadline) do
+    deadline = deadline || System.monotonic_time(:millisecond) + 300_000
+    expired = pending and System.monotonic_time(:millisecond) >= deadline
+    socket = assign(socket, :provider_poll_expired, expired)
+
+    if pending and not expired and connected?(socket) do
+      generation = make_ref()
+      timer = Process.send_after(self(), {:provider_poll, generation}, 1_500)
+
+      put_private(socket, :provider_poll, %{
+        generation: generation,
+        timer: timer,
+        scope: socket.assigns.provider_scope,
+        deadline: deadline
+      })
+    else
+      socket
+    end
+  end
+
+  defp stop_poll(socket) do
+    if watch = socket.private[:provider_poll], do: Process.cancel_timer(watch.timer)
+    put_private(socket, :provider_poll, nil)
+  end
+
+  defp clear_scope(socket) do
+    socket
+    |> stop_poll()
+    |> assign(
+      provider_scope: nil,
+      provider_connections: [],
+      provider_drafts: %{},
+      provider_allowance: nil,
+      provider_authorize_url: nil,
+      provider_poll_expired: false
+    )
+  end
+
+  defp draft(row, values) do
+    models = row.catalog["models"]
+
+    profile =
+      if(values["profile"] in ["storefront", "admin"], do: values["profile"], else: "storefront")
+
+    selected = row.selections[profile] || %{}
+
+    model =
+      Enum.find(models, &(&1["slug"] == values["model"])) ||
+        Enum.find(models, &(&1["slug"] == selected["model"])) || List.first(models)
+
+    efforts = if model, do: model["reasoning_efforts"], else: []
+
+    %{
+      "profile" => profile,
+      "model" => if(model, do: model["slug"], else: ""),
+      "reasoning" =>
+        cond do
+          values["reasoning"] in efforts ->
+            values["reasoning"]
+
+          model && model["slug"] == selected["model"] && selected["reasoning"] in efforts ->
+            selected["reasoning"]
+
+          true ->
+            List.first(efforts) || ""
+        end
+    }
+  end
+
+  defp efforts(row, draft) do
+    model = Enum.find(row.catalog["models"], &(&1["slug"] == draft["model"]))
+    if model, do: model["reasoning_efforts"], else: []
+  end
+
+  defp selectable?(row, draft) do
+    match?(
+      {:ok, _},
+      AgenticAssistantPlatformVe.AgentRuntime.Inference.ModelCatalog.select(
+        row.catalog["models"],
+        draft["model"],
+        draft["reasoning"]
+      )
+    )
+  end
+
+  defp usable?(row), do: row.activity.availability in [:ready, :unverified]
+  defp scope_value({kind, id}), do: "#{kind}:#{id}"
+  defp scope_value(_), do: ""
+
+  defp discovery_label(:queued), do: "Discovery queued"
+  defp discovery_label(:running), do: "Discovering account models"
+  defp discovery_label(:completed), do: "Discovery completed"
+
+  defp discovery_label(:unavailable),
+    do: "Discovery unavailable. Check account access, then try again."
+
+  defp discovery_label(_), do: "Discover the account models to load current choices."
+  defp proof_label(:verified), do: "Verified for this credential version"
+  defp proof_label(:queued), do: "Verification queued"
+  defp proof_label(:running), do: "Verifying inference"
+
+  defp proof_label(:unavailable),
+    do: "Verification did not complete. Check account access, then try again."
+
+  defp proof_label(_), do: "Not verified"
+
+  defp availability_label(:ready),
+    do: "Connected. At least one selected profile has verified inference."
+
+  defp availability_label(:expired),
+    do: "OpenAI session expired. Refresh or reconnect the account before verification."
+
+  defp availability_label(:refreshing), do: "Refreshing credentials. Inference is paused."
+  defp availability_label(:reauthorization), do: "Sign-in required. Connect the account again."
+  defp availability_label(:disabled), do: "Disconnected."
+
+  defp availability_label(_),
+    do: "Connected. Select and verify each profile before using inference."
 
   defp failed(socket),
     do:
@@ -251,6 +425,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
   attr :provider_connections, :list, required: true
   attr :provider_authorize_url, :string, default: nil
   attr :provider_allowance, :any, default: nil
+  attr :provider_drafts, :map, default: %{}
+  attr :provider_poll_expired, :boolean, default: false
 
   def panel(assigns) do
     ~H"""
@@ -267,7 +443,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
           name="scope"
           type="select"
           label="Account scope"
-          value=""
+          value={scope_value(@provider_scope)}
           options={@provider_scopes}
           prompt="Choose a scope"
         />
@@ -333,14 +509,27 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
         <button type="button" class="btn btn-sm" phx-click="provider:reload">
           Refresh connection status
         </button>
+        <p :if={@provider_poll_expired} role="status">
+          Automatic updates paused. Refresh connection status to check again.
+        </p>
         <article
           :for={row <- @provider_connections}
           id={"provider-connection-#{row.id}"}
           class="space-y-2 border-t border-base-300 pt-3"
         >
           <p>{row.provider} · {row.auth_mode} · {row.status}</p>
+          <p id={"provider-availability-#{row.id}"}>
+            {availability_label(row.activity.availability)}
+          </p>
+          <p role="status" id={"provider-discovery-#{row.id}"}>
+            {discovery_label(row.activity.discovery)}
+          </p>
+          <p>{length(row.catalog["models"])} available account models</p>
           <div :for={{profile, selection} <- row.selections}>
             <p>{profile}: {selection["model"]} / {selection["reasoning"]}</p>
+            <p role="status" id={"provider-proof-status-#{row.id}-#{profile}"}>
+              {proof_label(row.activity.proofs[profile])}
+            </p>
             <button
               type="button"
               class="btn btn-sm"
@@ -348,34 +537,67 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ProviderConnectionsUI do
               phx-click="provider:prove"
               phx-value-id={row.id}
               phx-value-profile={profile}
+              disabled={!usable?(row) || row.activity.proofs[profile] in [:queued, :running]}
             >
               Verify {profile} inference
             </button>
           </div>
-          <button class="btn btn-sm" phx-click="provider:discover" phx-value-id={row.id}>
+          <button
+            class="btn btn-sm"
+            phx-click="provider:discover"
+            phx-value-id={row.id}
+            disabled={!usable?(row) || row.activity.discovery in [:queued, :running]}
+          >
             Discover account models
           </button>
           <button class="btn btn-sm" phx-click="provider:disconnect" phx-value-id={row.id}>
             Disconnect
           </button>
-          <.form for={%{}} id={"provider-select-#{row.id}"} phx-submit="provider:select">
+          <p :if={row.catalog["models"] == []}>Discover account models before choosing a profile.</p>
+          <.form
+            :if={row.catalog["models"] != []}
+            for={%{}}
+            id={"provider-select-#{row.id}"}
+            phx-submit="provider:select"
+            phx-change="provider:draft"
+          >
             <.input type="hidden" name="connection_id" value={row.id} />
             <.input
               name="profile"
               type="select"
               label="Profile"
-              value="storefront"
+              id={"provider-profile-#{row.id}"}
+              value={@provider_drafts[row.id]["profile"]}
               options={[{"Storefront", "storefront"}, {"Admin", "admin"}]}
             />
-            <.input name="model" type="text" label="Exact account model ID" value="" />
+            <.input
+              name="model"
+              id={"provider-model-#{row.id}"}
+              type="select"
+              label="Account model"
+              value={@provider_drafts[row.id]["model"]}
+              options={
+                Enum.map(
+                  row.catalog["models"],
+                  &{"#{&1["display_name"]} · #{&1["slug"]}", &1["slug"]}
+                )
+              }
+            />
             <.input
               name="reasoning"
               type="select"
               label="Reasoning"
-              value="low"
-              options={[{"Low", "low"}, {"Medium", "medium"}, {"High", "high"}]}
+              id={"provider-reasoning-#{row.id}"}
+              value={@provider_drafts[row.id]["reasoning"]}
+              options={Enum.map(efforts(row, @provider_drafts[row.id]), &{String.capitalize(&1), &1})}
             />
-            <button class="btn btn-sm" type="submit">Select supported model</button>
+            <button
+              class="btn btn-sm"
+              type="submit"
+              disabled={!usable?(row) || !selectable?(row, @provider_drafts[row.id])}
+            >
+              Select supported model
+            </button>
           </.form>
         </article>
       </div>

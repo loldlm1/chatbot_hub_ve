@@ -46,15 +46,23 @@ For a local official OpenAI sign-in, also set `ASSISTANT_OAUTH_LOOPBACK_PORT`
 to an unused local port (for example 1455). Its separate listener binds only
 127.0.0.1 and `/auth/callback`; it has no message routes or request-payload logger.
 The owner models panel checks that listener before generating a sign-in URL.
-Select the tenant/organization, connect, refresh status and discover exact account
-models. Unsupported tools/reasoning/context metadata fails closed. Discovery
+Select the tenant/organization, connect and complete the official sign-in. The
+owner panel updates current-session progress automatically for up to five minutes;
+manual refresh resumes expired polling. Discover account models, choose a profile,
+select an advertised model and supported reasoning effort, save, then explicitly
+verify inference for each profile. Discovery and verification never queue another
+operation merely because the page polls. Unsupported tools/reasoning/context metadata fails closed. Discovery
 normalizes native reasoning-effort objects and explicit parallel-tool support;
 unknown capabilities, hidden models and unsupported transport efforts stay unavailable.
 Rediscovery preserves only unchanged exact selections and valid current proofs.
 Model selection and account connection remain pending until completed inference is verified.
-No account has been connected for live proof in this refactor yet; later sprints
-may proceed under the user's explicit amendment while those connections stay
-disabled. A Plus login alone does not establish hosted commercial eligibility.
+Local real acceptance on 2026-10-24 completed exact storefront gpt-6-luna/low
+and admin gpt-6.1-sol/medium proofs through saved official OAuth. A real widget
+conversation used lexical catalog retrieval, live facts and one grounded product
+card; a native staff-authorized admin conversation read products using MCP.
+No commerce mutation or OpenRouter fallback was used. Credential rotation requires
+fresh proofs; expired credentials cannot send despite a historical proof.
+A Plus login alone does not establish hosted commercial eligibility.
 
 The compatible dependency closure removes unused LangChain and replaces the two
 Cloak wrappers with the regression-tested native GCM boundary. Cowlib uses exact
@@ -79,7 +87,8 @@ The compatibility foundation was validated locally on 2026-10-23:
   Chromium desktop, 390px mobile and keyboard checks passed over native HTTPS,
   including model denial, disconnect and secret-free remount. Outbound certificate
   verification remained enabled; no remote service was deployed.
-- Live OAuth inference remains pending and unverified connections stay disabled.
+- Initial synthetic acceptance left live OAuth pending; the later real local
+  acceptance above now proves only the named exact account/profile calls.
   These are historical foundation checks, not proof of live provider access.
 
 The additive replacement runtime is disabled by default. Its execution queues
@@ -118,7 +127,7 @@ passed: one reservation won the final USD 1. All five additive migrations passed
 rollback/re-migration against empty owned runtime storage. Assets/release and
 TypeScript passed. Native HTTPS Chromium covered owner toggling, persisted
 remount, revoked-session denial, keyboard use and 390px layout with no page
-errors. These checks use synthetic fixtures; live OAuth remains pending.
+errors. These checks use synthetic fixtures; see the later bounded real acceptance above.
 
 The native store cutover passed locally on 2026-10-23: `mix precommit`
 reported 726 tests, zero failures and two deliberate cluster exclusions; all six
@@ -227,7 +236,7 @@ migrations; native HTTPS health and the public widget asset passed certificate
 verification. Five final native admin browser cases and four desktop/phone
 economics/quota checks passed. Seven applied Rails operations matched exactly
 seven native Phoenix receipts, with no active roots or unsettled fallback holds.
-Live eligible OpenAI OAuth proof remains pending under the user's sequencing
+At that historical checkpoint, live OpenAI OAuth proof remained pending under the user's sequencing
 amendment; unverified connections stay disabled.
 
 ## Debugging

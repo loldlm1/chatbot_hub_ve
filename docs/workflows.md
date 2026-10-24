@@ -15,8 +15,9 @@ The immutable admin profile uses native TODO planning, at most two foreground
 read-only children and per-call human review for qualified writes. A connected account or
 model listing does not authorize inference: the exact connection, credential
 version, profile/model/reasoning selection and completed proof must match.
-Live OAuth inference remains unverified and disabled pending eligible account
-proof. Local synthetic tests never establish commercial access or model support.
+Bounded real OAuth proof, storefront retrieval and native admin reads passed
+locally on 2026-10-24. Each current registration still requires its own exact
+profile proof; these calls establish neither commercial eligibility nor throughput.
 
 ## Durable ownership and scheduling
 

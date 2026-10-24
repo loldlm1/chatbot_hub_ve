@@ -16,6 +16,12 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ModelsLive do
     do: ProviderConnectionsUI.event(event, params, socket)
 
   @impl true
+  def handle_info(message, socket), do: ProviderConnectionsUI.info(message, socket)
+
+  @impl true
+  def terminate(_reason, socket), do: ProviderConnectionsUI.teardown(socket)
+
+  @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app
@@ -35,6 +41,8 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.Runtime.ModelsLive do
         provider_connections={@provider_connections}
         provider_authorize_url={@provider_authorize_url}
         provider_allowance={@provider_allowance}
+        provider_drafts={@provider_drafts}
+        provider_poll_expired={@provider_poll_expired}
       />
     </Layouts.app>
     """

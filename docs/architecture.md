@@ -102,7 +102,9 @@ navigation-only; native detail resolves variants and retains commerce behavior.
   scrubbed first-party content. Copies inherit the earliest source expiry; pruning
   preserves native effect receipts, financial liabilities and accepted safe memory.
   Native Rails dashboard mounting and two-node 55-root capacity are validated
-  locally with synthetic inference; actual provider capacity remains unverified.
+  locally with synthetic inference. Saved OAuth completed exact Luna/low and
+  Sol/medium proofs, grounded widget retrieval and native MCP product reads locally
+  on 2026-10-24; actual provider capacity remains unverified.
 - RAG redesign and Flutter remain future work. Spree 6 rc4 and native SDK 2 rc4
   retain release-candidate limits. No staging/production VPS, deployment,
   external-provider throughput SLA or new semantic-search quality claim exists.

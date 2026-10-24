@@ -10,7 +10,8 @@ application is `agentic_assistant_platform_ve`; modules use
 BeamWeaver profiles serve shoppers and native Spree staff. The private admin frame
 and scoped execution monitor retain filtered content for at most 30 days. The native
 Rails dashboard mount and two-node 50-storefront/five-admin capacity are validated
-locally with synthetic inference. Live provider and production gates remain open.
+locally with synthetic inference. Bounded real OAuth inference and tool reads are
+validated locally; production eligibility and throughput gates remain open.
 
 ## Local setup
 
@@ -75,8 +76,9 @@ embeddings remain deterministic unless deliberately configured. Bumblebee/model
 downloads and real inference require intentional configuration. Public widget
 and lexical retrieval contracts remain compatible. The owner provider panel has
 separate tenant/organization registrations, encrypted API keys, official local
-OAuth and exact model/reasoning proof. Live OAuth proof remains pending;
-unverified connections cannot serve inference. The admin profile also requires
+OAuth and exact model/reasoning proof. The owner panel lists supported account
+models and updates discovery/verification progress automatically. Unverified
+connections cannot serve inference. The admin profile also requires
 current native Spree staff consent, authorization and exact write approvals.
 
 ## Verification
