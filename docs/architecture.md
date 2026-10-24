@@ -101,7 +101,8 @@ navigation-only; native detail resolves variants and retains commerce behavior.
   The private frame and owner/merchant trace projections capture only bounded,
   scrubbed first-party content. Copies inherit the earliest source expiry; pruning
   preserves native effect receipts, financial liabilities and accepted safe memory.
-  Native Rails dashboard mounting and 55-root capacity acceptance remain later gates.
+  Native Rails dashboard mounting and two-node 55-root capacity are validated
+  locally with synthetic inference; actual provider capacity remains unverified.
 - RAG redesign and Flutter remain future work. Spree 6 rc4 and native SDK 2 rc4
   retain release-candidate limits. No staging/production VPS, deployment,
   external-provider throughput SLA or new semantic-search quality claim exists.

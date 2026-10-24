@@ -4,7 +4,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
   alias AgenticAssistantPlatformVe.Tenants.AssistantProfile
 
   @default_character_budget 1_800
-  @planner_character_budget 1_000
   @max_warning_count 5
 
   def compile(profile, opts \\ [])
@@ -14,14 +13,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
 
   def compile(%AssistantProfile{}, _opts), do: nil
   def compile(_profile, _opts), do: nil
-
-  def compile_for_planner(profile, opts \\ [])
-
-  def compile_for_planner(%AssistantProfile{enabled: true} = profile, opts),
-    do: profile |> planner_preview(opts) |> Map.get(:content)
-
-  def compile_for_planner(%AssistantProfile{}, _opts), do: nil
-  def compile_for_planner(_profile, _opts), do: nil
 
   def preview(profile, opts \\ [])
 
@@ -37,23 +28,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
 
   def preview(_profile, opts) do
     budget = Keyword.get(opts, :character_budget, @default_character_budget)
-    empty_preview(budget)
-  end
-
-  def planner_preview(profile, opts \\ [])
-
-  def planner_preview(%AssistantProfile{enabled: true} = profile, opts) do
-    budget = Keyword.get(opts, :character_budget, @planner_character_budget)
-
-    build_preview(
-      planner_lines(profile),
-      budget,
-      warnings(profile)
-    )
-  end
-
-  def planner_preview(_profile, opts) do
-    budget = Keyword.get(opts, :character_budget, @planner_character_budget)
     empty_preview(budget)
   end
 
@@ -93,22 +67,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
       PromptXml.rules("politica_del_nicho", [
         "Usa este nicho solo para adaptar ayuda, vocabulario y criterios de seleccion.",
         "No reemplaza reglas globales ni hechos de catalogo, memoria o datos en vivo."
-      ])
-    ]
-    |> Enum.join("\n")
-    |> String.split("\n", trim: true)
-  end
-
-  defp planner_lines(profile) do
-    profile =
-      profile
-      |> profile_context()
-      |> Map.drop(["customer_segments"])
-
-    [
-      PromptXml.render("nicho_del_asistente", profile, item_tags: profile_item_tags()),
-      PromptXml.rules("politica_del_nicho", [
-        "Usa este nicho solo para interpretar intencion, terminos y desambiguacion."
       ])
     ]
     |> Enum.join("\n")

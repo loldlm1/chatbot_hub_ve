@@ -8,8 +8,9 @@ The application is Phoenix/LiveView with PostgreSQL and Oban. Its current OTP
 application is `agentic_assistant_platform_ve`; modules use
 `AgenticAssistantPlatformVe`. The technical rename is complete. Two built-in
 BeamWeaver profiles serve shoppers and native Spree staff. The private admin frame
-and scoped execution monitor retain filtered content for at most 30 days. Native
-Rails dashboard mounting and platform capacity acceptance remain separate gates.
+and scoped execution monitor retain filtered content for at most 30 days. The native
+Rails dashboard mount and two-node 50-storefront/five-admin capacity are validated
+locally with synthetic inference. Live provider and production gates remain open.
 
 ## Local setup
 

@@ -98,5 +98,5 @@
 - [Architecture](docs/architecture.md): ownership, domain/data model, current state.
 - [Commerce and security](docs/ecommerce-integration-contract.md): APIs, credentials,
   search/widget contracts, admin safety and retention.
-- [Workflows](docs/workflows.md): compiler, authority, memory, evals and rollout.
+- [Workflows](docs/workflows.md): native profiles, authority, memory, traces and recovery.
 - [Operations](docs/operations.md): checks, onboarding, debugging and recovery.

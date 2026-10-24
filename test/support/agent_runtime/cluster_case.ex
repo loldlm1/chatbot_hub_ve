@@ -2,7 +2,24 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.ClusterCase do
   @moduledoc false
   alias AgenticAssistantPlatformVe.Repo
 
-  def start_peer!(runtime_config) do
+  # The generated production release uses embedded code loading. Plain erl peers
+  # are interactive; load the agent application modules before admitting work.
+  # This executes no graph, provider request, fixture run or authorization cache.
+  def preload_release_modules do
+    started = System.monotonic_time(:microsecond)
+
+    modules =
+      [:agentic_assistant_platform_ve, :beam_weaver, :req_llm, :jsv]
+      |> Enum.flat_map(fn app ->
+        Application.spec(app, :modules) || raise "missing agent application"
+      end)
+      |> Enum.uniq()
+
+    :ok = :code.ensure_modules_loaded(modules)
+    %{modules: length(modules), elapsed_us: System.monotonic_time(:microsecond) - started}
+  end
+
+  def start_peer!(runtime_config, repo_options \\ []) do
     unless Repo.config()[:pool] == DBConnection.ConnectionPool,
       do: raise("cluster proof requires its separate owned database and shared pool")
 
@@ -27,6 +44,16 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.ClusterCase do
         |> Enum.map(fn {app, _, _} -> {app, Application.get_all_env(app)} end)
 
       :ok = :peer.call(peer, Application, :put_all_env, [env, [persistent: true]])
+
+      repo_config = Application.fetch_env!(:agentic_assistant_platform_ve, Repo)
+
+      :ok =
+        :peer.call(peer, Application, :put_env, [
+          :agentic_assistant_platform_ve,
+          Repo,
+          Keyword.merge(repo_config, repo_options),
+          [persistent: true]
+        ])
 
       :ok =
         :peer.call(peer, Application, :put_env, [

@@ -78,14 +78,6 @@ defmodule AgenticAssistantPlatformVe.Chat.AnswerClaims do
 
   def version, do: @version
 
-  def capability_limitation_text?(answer_text) when is_binary(answer_text) do
-    normalized = normalize_text(answer_text)
-
-    capability_limitation?(normalized) and not completed_mutation_claim?(normalized)
-  end
-
-  def capability_limitation_text?(_answer_text), do: false
-
   defp price_claims(normalized, polarity) do
     values = money_values(normalized)
 
@@ -224,36 +216,6 @@ defmodule AgenticAssistantPlatformVe.Chat.AnswerClaims do
     ) or
       Regex.match?(
         ~r/\b(sin inventar|solo confirmare|confirmar con evidencia|cuando la informacion conectada este disponible|confirma (?:stock|precio|precios|disponibilidad|envio|garantia|pago))\b/u,
-        normalized
-      )
-  end
-
-  defp capability_limitation?(normalized) do
-    Regex.match?(
-      ~r/\b(?:no puedo|no tengo acceso|no estoy habilitado|no gestiono|no realizo|no proceso|actualmente no puedo|por ahora no puedo)\b.{0,100}\b(?:carrito|compr(?:a|ar)|pago|pagar|checkout|pedido|reserva|reservar|anadir|agregar)\b/u,
-      normalized
-    ) or
-      Regex.match?(
-        ~r/\b(?:carrito|compr(?:a|ar)|pago|pagar|checkout|pedido|reserva|reservar|anadir|agregar)\b.{0,100}\b(?:no esta disponible|no esta habilitado|no puedo|solo puedo ayudarte|puedo ayudarte a (?:elegir|recomendar|comparar|revisar))\b/u,
-        normalized
-      ) or
-      Regex.match?(
-        ~r/\b(?:no puedo|no tengo acceso|no estoy habilitado|no gestiono|no realizo|no proceso|actualmente no puedo|por ahora no puedo)\b.{0,100}\b(?:cambiar|modificar|actualizar|editar|ajustar)\b.{0,80}\b(?:precio|precios|producto|productos|catalogo)\b/u,
-        normalized
-      ) or
-      Regex.match?(
-        ~r/\b(?:precio|precios|producto|productos|catalogo)\b.{0,80}\b(?:no esta disponible|no esta habilitado|no puedo|solo puedo ayudarte|puedo ayudarte a (?:elegir|recomendar|comparar|revisar))\b/u,
-        normalized
-      )
-  end
-
-  defp completed_mutation_claim?(normalized) do
-    Regex.match?(
-      ~r/\b(?:ya (?:lo |la |te )?(?:agregue|anadi|reserve|compre)|he (?:agregado|anadido|reservado|comprado)|quedo? list[oa] para pagar|checkout listo|pedido creado|compra completada|pago procesado)\b/u,
-      normalized
-    ) or
-      Regex.match?(
-        ~r/\b(?:ya (?:lo |la |te )?(?:cambie|modifique|actualice|edite|ajuste)|he (?:cambiado|modificado|actualizado|editado|ajustado)|precio (?:cambiado|modificado|actualizado|editado|ajustado)|precio listo|producto (?:cambiado|modificado|actualizado|editado|ajustado))\b/u,
         normalized
       )
   end

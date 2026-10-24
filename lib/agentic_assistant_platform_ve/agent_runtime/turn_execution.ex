@@ -13,7 +13,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.TurnExecution do
   }
 
   alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-  alias AgenticAssistantPlatformVe.Chat.{MessageStore, Turn, TurnLifecycle}
+  alias AgenticAssistantPlatformVe.Chat.{MessageStore, Session, Turn, TurnLifecycle}
   alias AgenticAssistantPlatformVe.Tenants.Scope, as: TenantScope
 
   def enqueue(scope, %Turn{id: id}) do
@@ -239,9 +239,58 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.TurnExecution do
   end
 
   @doc false
+  def authorize!(%Run{tenant_id: tenant, organization_id: nil, purpose: "chat"} = run, now)
+      when is_integer(tenant) and is_integer(run.chat_turn_id) and is_integer(run.turn_generation) do
+    foreign =
+      from(e in CatalogEvidence.Row,
+        where: e.run_id == ^run.id and e.source_tenant_id != ^tenant,
+        select: 1
+      )
+
+    # Admission already holds the active tenant and root. Lock the current
+    # session and turn together; the evidence subquery uses the same snapshot.
+    # This path needs authority facts, not a second full retrieval context.
+    current =
+      Repo.one(
+        from(s in Session,
+          join: t in Turn,
+          on: t.id == ^run.chat_turn_id,
+          where:
+            s.id == ^run.chat_session_id and s.tenant_id == ^tenant and
+              is_nil(s.organization_id) and s.status == "active" and s.expires_at > ^now and
+              t.tenant_id == ^tenant and is_nil(t.organization_id),
+          select: {s, t, exists(subquery(foreign))},
+          lock: fragment("FOR SHARE OF ? FOR UPDATE OF ?", s, t)
+        ),
+        log: false
+      )
+
+    case current do
+      {session, turn, foreign?} ->
+        if session.assistant_id, do: Scope.session!(Scope.of(run), session.id, now)
+        if foreign?, do: Repo.rollback(:knowledge_scope_changed)
+
+        unless turn.chat_session_id == session.id and turn.assistant_id == session.assistant_id and
+                 turn.retry_count == run.turn_generation,
+               do: Repo.rollback(:stale_turn_generation)
+
+        ensure_open!(turn)
+        session
+
+      nil ->
+        # Preserve precise denial reasons for missing or invalid bindings.
+        authorize_current!(run, now)
+    end
+  end
+
   def authorize!(run, now) do
-    {_current, turn} = current!(run, now)
+    authorize_current!(run, now)
+  end
+
+  defp authorize_current!(run, now) do
+    {current, turn} = current!(run, now)
     ensure_open!(turn)
+    current.session
   end
 
   @doc false

@@ -1,6 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const liveWidgetQa = process.env.WIDGET_LIVE_RETRY_QA === "true";
+const baseURL = process.env.BASE_URL || "https://localhost:4443";
+for (const value of [baseURL, ...["PLATFORM_URL", "WIDGET_ORIGIN", "STOREFRONT_URL"].map(name => process.env[name]).filter(Boolean)]) {
+  const url = new URL(value!);
+  if (url.protocol !== "https:" || !["localhost", "127.0.0.1"].includes(url.hostname) || url.username || url.password || url.search || url.hash) {
+    throw new Error("Browser QA requires explicit owned loopback HTTPS URLs without credentials or query parameters");
+  }
+}
+const spki = process.env.LOCAL_HTTPS_SPKI;
+if (spki && !/^[A-Za-z0-9+/]{43}=$/.test(spki)) throw new Error("Invalid owned certificate SPKI pin");
 
 const chromiumProject = {
   name: "chromium",
@@ -53,12 +61,16 @@ export default defineConfig({
     ["json", { outputFile: "test-results/results.json" }]
   ],
   use: {
-    baseURL: process.env.BASE_URL || "http://localhost:4000",
+    baseURL,
     actionTimeout: 10_000,
     navigationTimeout: 20_000,
-    screenshot: liveWidgetQa ? "off" : "only-on-failure",
-    trace: liveWidgetQa ? "off" : "retain-on-failure",
-    video: "off"
+    screenshot: "off",
+    trace: "off",
+    video: "off",
+    launchOptions: {
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH} : {}),
+      ...(spki ? {args: [`--ignore-certificate-errors-spki-list=${spki}`]} : {})
+    }
   },
   projects:
     process.env.PLAYWRIGHT_RESPONSIVE === "true"

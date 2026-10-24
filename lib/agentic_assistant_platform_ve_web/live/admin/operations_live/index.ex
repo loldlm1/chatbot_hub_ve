@@ -135,7 +135,7 @@ defmodule AgenticAssistantPlatformVeWeb.Admin.OperationsLive.Index do
         </section>
         <section>
           <h2 class="font-semibold">Embedding runtime</h2>
-          <pre class="whitespace-pre-wrap">{inspect(@overview.embedding_runtime)}</pre>
+          <pre class="admin-code-viewer">{inspect(@overview.embedding_runtime)}</pre>
         </section>
         <.link navigate={~p"/admin/analytics"} class="btn btn-outline btn-sm">Native analytics</.link>
         <.link navigate={~p"/admin/system/jobs"} class="btn btn-outline btn-sm">Durable jobs</.link>

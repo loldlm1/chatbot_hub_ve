@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:4000";
+const BASE_URL = process.env.BASE_URL || "https://localhost:4443";
 const TENANT_ID = process.env.ADMIN_TENANT_ID;
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "qa-admin@example.test";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "valid-password-123";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
 async function signInAndOpenExpertise(page) {
   test.skip(!TENANT_ID, "ADMIN_TENANT_ID is required");
@@ -14,8 +14,9 @@ async function signInAndOpenExpertise(page) {
   await page.getByLabel("Email").fill(ADMIN_EMAIL);
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
 
-  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}#assistant-expertise`, {
+  await page.goto(`${BASE_URL}/admin/tenants/${TENANT_ID}/settings#assistant-expertise`, {
     waitUntil: "domcontentloaded"
   });
   await page.waitForFunction(() => window.liveSocket?.isConnected?.(), null, { timeout: 15_000 });
@@ -33,7 +34,7 @@ test("admin tenant expertise renders renamed fields", async ({ page }) => {
   await expectExpertiseFields(page);
 });
 
-test("admin tenant expertise saves and renders Spanish prompt preview", async ({ page }, testInfo) => {
+test("admin tenant expertise saves bounded expertise without a retired prompt preview", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "tenant expertise mutation smoke runs once");
 
   await signInAndOpenExpertise(page);
@@ -57,9 +58,7 @@ test("admin tenant expertise saves and renders Spanish prompt preview", async ({
   await page.getByRole("button", { name: "Save expertise" }).click();
   await expect(page.getByText("Assistant expertise updated.")).toBeVisible();
 
-  const finalAnswerExpertise = page.locator("details", { hasText: "Final-answer tenant expertise" });
-
-  await page.getByText("Final-answer tenant expertise").click();
-  await expect(finalAnswerExpertise.getByText("Dominio: Ferreteria y herramientas")).toBeVisible();
-  await expect(finalAnswerExpertise.getByText("Lenguaje del cliente: tolerar errores ortograficos")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Store domain")).toHaveValue("Ferreteria y herramientas");
+  await expect(page.getByLabel("Language guidance")).toHaveValue(/venezolanismos/);
 });

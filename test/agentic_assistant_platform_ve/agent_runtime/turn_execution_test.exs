@@ -43,6 +43,46 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.TurnExecutionTest do
     assert Repo.aggregate(Message, :count) == 2
   end
 
+  test "tenant turn authority retains the active assistant binding", f do
+    {:ok, assistant} =
+      AgenticAssistantPlatformVe.Assistants.ensure_default_tenant_assistant(f.scope)
+
+    f.session |> Ecto.Changeset.change(assistant_id: assistant.id) |> Repo.update!()
+    f.turn |> Ecto.Changeset.change(assistant_id: assistant.id) |> Repo.update!()
+    {:ok, run} = TurnExecution.enqueue(f.scope, f.turn)
+    {:ok, lease} = Admission.claim({:tenant, f.scope.tenant_id}, run.id)
+    assert {:ok, _} = AgentRuntime.emit(lease, "status", %{"status" => "running"})
+    {:ok, _} = AgenticAssistantPlatformVe.Assistants.disable_assistant(assistant)
+
+    assert {:error, :scope_unavailable} =
+             AgentRuntime.emit(lease, "status", %{"status" => "late"})
+  end
+
+  test "tenant turn authority rejects saved foreign knowledge before checkpoint access", f do
+    {:ok, run} = TurnExecution.enqueue(f.scope, f.turn)
+    {:ok, lease} = Admission.claim({:tenant, f.scope.tenant_id}, run.id)
+    other = scope_fixture()
+
+    Repo.insert!(%AgentRuntime.CatalogEvidence.Row{
+      reference: Ecto.UUID.generate(),
+      run_id: run.id,
+      source_tenant_id: other.tenant_id,
+      product_id: 1,
+      citation: %{},
+      expires_at: DateTime.add(DateTime.utc_now(), 60, :second)
+    })
+
+    saver = AgentRuntime.CheckpointStore.new(lease)
+
+    assert {:error, :knowledge_scope_changed} =
+             AgentRuntime.CheckpointStore.fetch_tuple(saver, %{
+               "configurable" => %{"thread_id" => run.id}
+             })
+
+    assert {:error, :knowledge_scope_changed} =
+             AgentRuntime.emit(lease, "status", %{"status" => "late"})
+  end
+
   test "invalid final output leaves no orphan assistant message or completed turn", f do
     {:ok, run} = TurnExecution.enqueue(f.scope, f.turn)
     {:ok, lease} = Admission.claim({:tenant, f.scope.tenant_id}, run.id)

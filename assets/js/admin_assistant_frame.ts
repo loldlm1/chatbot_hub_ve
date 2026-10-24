@@ -110,7 +110,7 @@
       run = active?.id || "";
       input.disabled = send.disabled = !!active || sending;
       cancel.disabled = !active || active.status === "blocked_unknown";
-      report(active ? labels[active.status] || "Tarea en curso…" : "Listo. Puedes enviar un mensaje.");
+      report(active ? labels[active.status] || "Tarea en curso…" : labels[snapshot.runs[0]?.status] || "Listo. Puedes enviar un mensaje.");
       if (active?.approval?.status === "pending" && approval?.id !== active.approval.id) {
         const result = await request(`/approvals/${encodeURIComponent(active.approval.id)}`);
         approval = result.approval; deciding = false; reviewed.checked = false; confirm.disabled = true; reject.disabled = false;
@@ -132,7 +132,15 @@
     } catch (error) { if (!isAbort(error)) report("El servicio no está disponible o cambió tu autorización. Renueva la conexión."); }
     finally { if (!renewing) schedule(); }
   }
-  const labels: Record<string, string> = {queued: "Tarea en cola…", running: "El asistente está trabajando…", awaiting_approval: "Esperando tu decisión sobre el cambio exacto.", blocked_unknown: "Cambio incierto: consulta el recibo nativo antes de continuar."};
+  const labels: Record<string, string> = {
+    queued: "Tarea en cola…", running: "El asistente está trabajando…",
+    awaiting_approval: "Esperando tu decisión sobre el cambio exacto.",
+    blocked_unknown: "Cambio incierto: consulta el recibo nativo antes de continuar.",
+    unavailable: "El servicio no está disponible o alcanzó un límite.",
+    failed: "No se pudo completar la tarea. Puedes intentar otra consulta.",
+    expired: "La tarea alcanzó su tiempo máximo. Puedes enviar otra consulta.",
+    cancelled: "Se canceló la tarea. Puedes enviar otro mensaje."
+  };
   async function reconcile(id: string) {
     try { await request(`/effects/${encodeURIComponent(id)}/reconcile`, "POST", {}); shownEffects = ""; schedule(0); }
     catch (error) { if (!isAbort(error)) report("No se pudo confirmar el resultado con tus permisos actuales. La acción sigue bloqueada."); }

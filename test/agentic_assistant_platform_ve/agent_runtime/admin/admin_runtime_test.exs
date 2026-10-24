@@ -281,6 +281,13 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admin.AdminRuntimeTest do
        f do
     assert :paused = Runner.run(f.lease, client: WriteClient)
     assert Repo.get!(Run, f.run.id).status == "awaiting_approval"
+
+    refute Repo.exists?(
+             from(d in Dispatch,
+               where: d.run_id == ^f.run.id and d.status in ["prepared", "in_flight"]
+             )
+           )
+
     assert Agent.get(f.state, & &1.writes) == 0
     approval = Repo.one!(Approval)
     assert {:ok, preview} = Approvals.get(f.ref, approval.id)

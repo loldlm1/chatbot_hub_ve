@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:4000";
+const BASE_URL = process.env.BASE_URL || "https://localhost:4443";
 const ORGANIZATION_PUBLIC_ID = process.env.PHASE54_ORGANIZATION_PUBLIC_ID || "";
 const ORGANIZATION_WIDGET_TOKEN = process.env.PHASE54_ORGANIZATION_WIDGET_TOKEN || "";
 

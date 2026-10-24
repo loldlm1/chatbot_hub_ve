@@ -152,6 +152,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.StorefrontIntegrationTest do
   end
 
   setup do
+    AgenticAssistantPlatformVe.AgentRuntime.ClusterCase.preload_release_modules()
     old = Application.get_env(:agentic_assistant_platform_ve, :agent_runtime, [])
     Application.put_env(:agentic_assistant_platform_ve, :agent_runtime, enabled: true)
     on_exit(fn -> Application.put_env(:agentic_assistant_platform_ve, :agent_runtime, old) end)

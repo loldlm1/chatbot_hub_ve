@@ -141,6 +141,22 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Settlement do
   end
 
   @doc false
+  def reap_if_needed do
+    stale =
+      from(d in Dispatch,
+        join: r in Run,
+        on: r.id == d.run_id,
+        where:
+          d.status in ["prepared", "in_flight"] and
+            (d.permit_until <= fragment("clock_timestamp()") or r.status != "running" or
+               r.fence != d.fence)
+      )
+
+    if Repo.exists?(stale, log: false), do: Admission.transaction(&reap!/1)
+    :ok
+  end
+
+  @doc false
   def reap!(now) do
     stale =
       Repo.all(

@@ -312,7 +312,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
     assert normalized.content =~ "No puedo confirmar"
   end
 
-  test "allows capability-gap cart limitation wording only with planner gap state" do
+  test "rejects unsupported cart claims without native evidence" do
     context = context_fixture(%{"evidence_status" => "none"})
 
     response =
@@ -328,22 +328,9 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
     assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
     assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
     assert error.metadata["unsupported_claim_categories"] == ["payment_method", "purchasability"]
-
-    assert {:ok, normalized, presentation} =
-             RecommendationPresentation.normalize_response(response, context,
-               planner_state: %{
-                 decision: %{
-                   turn_action: "capability_gap",
-                   capability_gap_category: "mutable_commerce"
-                 }
-               }
-             )
-
-    assert normalized.content =~ "No puedo agregar productos al carrito"
-    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
   end
 
-  test "allows capability-gap price mutation limitation wording only with planner gap state" do
+  test "rejects unsupported price mutation claims without native evidence" do
     context = context_fixture(%{"evidence_status" => "none"})
 
     response =
@@ -359,22 +346,9 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
     assert {:error, error} = RecommendationPresentation.normalize_response(response, context)
     assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
     assert error.metadata["unsupported_claim_categories"] == ["price"]
-
-    assert {:ok, normalized, presentation} =
-             RecommendationPresentation.normalize_response(response, context,
-               planner_state: %{
-                 decision: %{
-                   turn_action: "capability_gap",
-                   capability_gap_category: "mutable_commerce"
-                 }
-               }
-             )
-
-    assert normalized.content =~ "No puedo cambiar el precio"
-    assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
   end
 
-  test "rejects completed mutation claims even inside capability-gap answers" do
+  test "rejects completed mutation claims without native authority" do
     context = context_fixture(%{"evidence_status" => "none"})
 
     response =
@@ -388,21 +362,14 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
       )
 
     assert {:error, error} =
-             RecommendationPresentation.normalize_response(response, context,
-               planner_state: %{
-                 decision: %{
-                   turn_action: "capability_gap",
-                   capability_gap_category: "mutable_commerce"
-                 }
-               }
-             )
+             RecommendationPresentation.normalize_response(response, context)
 
     assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
     assert "purchasability" in error.metadata["unsupported_claim_categories"]
     assert "payment_method" in error.metadata["unsupported_claim_categories"]
   end
 
-  test "rejects completed price mutation claims even inside capability-gap answers" do
+  test "rejects completed price mutation claims without native authority" do
     context = context_fixture(%{"evidence_status" => "none"})
 
     response =
@@ -416,14 +383,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
       )
 
     assert {:error, error} =
-             RecommendationPresentation.normalize_response(response, context,
-               planner_state: %{
-                 decision: %{
-                   turn_action: "capability_gap",
-                   capability_gap_category: "mutable_commerce"
-                 }
-               }
-             )
+             RecommendationPresentation.normalize_response(response, context)
 
     assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
     assert error.metadata["unsupported_claim_categories"] == ["price"]
@@ -507,73 +467,6 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentationTest do
 
     assert normalized.content == "Dame un momento y reviso el catalogo para confirmar."
     assert presentation == %{mode: "none", selected_products: [], selected_citation_keys: []}
-  end
-
-  test "rejects planner fast paths with unsupported high-risk claims safely" do
-    assert {:error, error} =
-             RecommendationPresentation.validate_planner_fast_path(
-               "Tenemos zapatos deportivos disponibles para entrega.",
-               "planner_simple_answer"
-             )
-
-    assert error.type == :invalid_response
-    assert error.message == "Planner fast-path answer includes unsupported grounded claims"
-    assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
-    assert error.metadata["planner_fast_path"] == true
-    assert error.metadata["answer_source"] == "planner_simple_answer"
-    assert error.metadata["unsupported_claim_count"] == 2
-    assert error.metadata["unsupported_claim_categories"] == ["availability", "delivery"]
-
-    assert error.metadata["unsupported_claim_kinds"] == [
-             "grounded_fact_claim",
-             "store_service_claim"
-           ]
-
-    assert error.metadata["capability_gap_recoverable"] == false
-    assert error.metadata["evidence_status"] == "planner_fast_path_no_grounding_context"
-    refute inspect(error.metadata) =~ "zapatos"
-    refute inspect(error.metadata) =~ "entrega"
-  end
-
-  test "marks planner fast-path purchase and policy territory as recoverable capability gap metadata" do
-    assert {:error, error} =
-             RecommendationPresentation.validate_planner_fast_path(
-               "Agregala al carrito y revisa la politica de reserva.",
-               "planner_simple_answer"
-             )
-
-    assert error.metadata["contract_failure"] == "unsupported_grounding_claims"
-    assert error.metadata["planner_fast_path"] == true
-    assert error.metadata["unsupported_claim_categories"] == ["purchasability", "store_policy"]
-
-    assert error.metadata["unsupported_claim_kinds"] == [
-             "purchase_action_invitation",
-             "store_policy_claim"
-           ]
-
-    assert error.metadata["capability_gap_recoverable"] == true
-    assert error.metadata["capability_gap_category"] == "mutable_commerce"
-
-    assert error.metadata["capability_gap_recovery_reason"] ==
-             "planner_fast_path_current_runtime_boundary"
-
-    refute Map.has_key?(error.metadata, "unsupported_claims")
-    refute inspect(error.metadata) =~ "Agregala"
-    refute inspect(error.metadata) =~ "reserva"
-  end
-
-  test "allows planner fast-path limitation and clarification wording" do
-    assert :ok =
-             RecommendationPresentation.validate_planner_fast_path(
-               "No puedo confirmar entrega sin revisar evidencia de la tienda.",
-               "planner_clarification"
-             )
-
-    assert :ok =
-             RecommendationPresentation.validate_planner_fast_path(
-               "Cuando dices ese monto, te refieres a USD o a bolivares?",
-               "planner_clarification"
-             )
   end
 
   test "classifies malformed OpenRouter answers without storing raw content" do

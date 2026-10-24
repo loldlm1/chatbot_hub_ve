@@ -40,36 +40,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertiseTest do
     refute prompt =~ "No inventes stock"
   end
 
-  test "planner expertise uses only intent interpretation fields" do
-    profile = %AssistantProfile{
-      enabled: true,
-      store_domain: "Ferreteria",
-      customer_segments: ["contratistas"],
-      jobs_to_be_done: ["obra liviana"],
-      language_guidance: ["tolerar errores ortograficos"],
-      selection_dimensions: ["medida"],
-      disambiguation_policy: ["confirmar medida cuando falte"],
-      niche_boundaries: ["no inferir garantia"],
-      operator_notes: "solo admin"
-    }
-
-    prompt = TenantExpertise.compile_for_planner(profile)
-
-    assert prompt =~ "<nicho_del_asistente>"
-    assert prompt =~ "<store_domain>Ferreteria</store_domain>"
-    assert prompt =~ "<jobs_to_be_done>"
-    assert prompt =~ "<job>obra liviana</job>"
-    assert prompt =~ "<language_guidance>"
-    assert prompt =~ "<guidance>tolerar errores ortograficos</guidance>"
-    assert prompt =~ "<selection_dimensions>"
-    assert prompt =~ "<dimension>medida</dimension>"
-    assert prompt =~ "<disambiguation_policy>"
-    assert prompt =~ "<rule>confirmar medida cuando falte</rule>"
-    refute prompt =~ "contratistas"
-    assert prompt =~ "<boundary>no inferir garantia</boundary>"
-    refute prompt =~ "solo admin"
-  end
-
   test "preview reports size, trimming, and advisory warnings without raw dynamic data" do
     profile = %AssistantProfile{
       enabled: true,

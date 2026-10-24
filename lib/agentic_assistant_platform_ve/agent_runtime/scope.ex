@@ -56,37 +56,60 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Scope do
   end
 
   def run!(run, now) do
-    if run.purpose == "memory",
-      do: AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution.authorize!(run, now)
+    memory_deadlines =
+      if run.purpose == "memory" do
+        current = AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution.authorize!(run, now)
+        [{:memory_sources_unavailable, current.authority_expires_at}]
+      else
+        []
+      end
 
-    if run.chat_session_id, do: session!(of(run), run.chat_session_id, now)
+    chat_deadlines =
+      cond do
+        run.chat_turn_id ->
+          session = AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.authorize!(run, now)
+          [{:scope_unavailable, session.expires_at}]
 
-    if run.chat_turn_id,
-      do: AgenticAssistantPlatformVe.AgentRuntime.TurnExecution.authorize!(run, now)
+        run.chat_session_id ->
+          session = session!(of(run), run.chat_session_id, now)
+          [{:scope_unavailable, session.expires_at}]
 
-    if run.profile == "admin" and run.purpose in ["chat", "child"] do
-      AgenticAssistantPlatformVe.AgentRuntime.Admin.Sessions.local!(
-        run.admin_session_id,
-        run.tenant_id,
-        now
-      )
+        true ->
+          []
+      end
 
-      unless Repo.exists?(
-               from(c in AgenticAssistantPlatformVe.AgentRuntime.Admin.Conversation,
-                 where:
-                   c.id == ^run.admin_conversation_id and c.session_id == ^run.admin_session_id and
-                     c.tenant_id == ^run.tenant_id and c.status == "active"
+    admin_deadlines =
+      if run.profile == "admin" and run.purpose in ["chat", "child"] do
+        session =
+          AgenticAssistantPlatformVe.AgentRuntime.Admin.Sessions.local!(
+            run.admin_session_id,
+            run.tenant_id,
+            now
+          )
+
+        unless Repo.exists?(
+                 from(c in AgenticAssistantPlatformVe.AgentRuntime.Admin.Conversation,
+                   where:
+                     c.id == ^run.admin_conversation_id and c.session_id == ^run.admin_session_id and
+                       c.tenant_id == ^run.tenant_id and c.status == "active"
+                 ),
+                 log: false
                ),
-               log: false
-             ),
-             do: Repo.rollback(:admin_authorization_required)
-    end
+               do: Repo.rollback(:admin_authorization_required)
+
+        [
+          {:admin_authorization_required, session.expires_at},
+          {:admin_authorization_required, session.grant_expires_at}
+        ]
+      else
+        []
+      end
 
     if is_nil(run.chat_session_id) and is_nil(run.admin_conversation_id) and
          run.purpose in ["chat", "child"],
        do: Repo.rollback(:scope_unavailable)
 
-    :ok
+    memory_deadlines ++ chat_deadlines ++ admin_deadlines
   end
 
   defp active!(query) do

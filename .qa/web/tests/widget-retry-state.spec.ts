@@ -21,7 +21,7 @@ const sessionPayload = (completed: boolean) => ({
   session: {
     id: SESSION_ID,
     status: "active",
-    origin: "http://store.example.test",
+    origin: "https://store.example.test",
     metadata: {},
     last_seen_at: NOW,
     expires_at: "2026-06-13T12:00:00Z"
@@ -64,7 +64,7 @@ const cancelledSessionPayload = () => ({
   session: {
     id: SESSION_ID,
     status: "active",
-    origin: "http://store.example.test",
+    origin: "https://store.example.test",
     metadata: {},
     last_seen_at: NOW,
     expires_at: "2026-06-13T12:00:00Z"
@@ -187,7 +187,7 @@ async function initializeMockWidget(
           type: "aapv:init",
           tenantPublicId,
           widgetToken: "aapv_wgt_mock_retry_state",
-          parentUrl: "http://store.example.test/products/test",
+          parentUrl: "https://store.example.test/products/test",
           pageTitle: "Synthetic product",
           parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
           frameVisible: true
@@ -263,7 +263,7 @@ test("cancelled snapshot exposes retry only after terminal cancellation", async 
           type: "aapv:init",
           tenantPublicId,
           widgetToken: "aapv_wgt_mock_cancelled_state",
-          parentUrl: "http://store.example.test/products/test",
+          parentUrl: "https://store.example.test/products/test",
           pageTitle: "Synthetic product",
           parentViewport: { width: 1366, height: 900, layout: "desktop", canHover: true },
           frameVisible: true

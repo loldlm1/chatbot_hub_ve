@@ -12,8 +12,7 @@ config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
 # known as HSTS. If you have a health check endpoint, you may want to exclude it below.
 # Note `:force_ssl` is required to be set at compile-time.
 #
-# Raw IP:PORT staging intentionally disables this at image build time with
-# PHX_FORCE_SSL=false. Future domain/TLS deployments should keep the default.
+# Keep the secure default when assembling a release for future hosting.
 if System.get_env("PHX_FORCE_SSL", "true") in ~w(true 1 yes) do
   config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
     force_ssl: [

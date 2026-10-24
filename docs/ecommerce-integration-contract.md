@@ -279,7 +279,8 @@ omitted; it stores no capability in cookies, URLs or browser storage. Renewal,
 authorization loss and teardown abort pending reads and clear protected content.
 `GET /api/admin-assistant/traces`, `/:id` and `/:id/content/:event_id` expose bounded
 first-party projections only under current native trace permission; expansion is
-explicit. Native dashboard mounting is the next increment, Flutter remains deferred.
+explicit. The native Rails dashboard mounts this frame under current per-staff
+consent and store authority; Flutter remains deferred.
 
 Qualified native MCP writes require exact expiring human approval and atomic Rails
 preconditions. The durable local effect ledger retains unresolved outcomes through

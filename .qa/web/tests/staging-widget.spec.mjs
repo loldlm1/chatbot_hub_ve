@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-const BASE_URL = process.env.BASE_URL || "http://82.39.186.26:34161/ve/es";
-const PLATFORM_URL = process.env.PLATFORM_URL || "http://82.39.186.26:34160";
+const BASE_URL = process.env.BASE_URL || "https://localhost:4443";
+const PLATFORM_URL = process.env.PLATFORM_URL || "https://localhost:4443";
 const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_b_4zorHBybq1pf-v";
 const RESTORE_SESSION_ID = process.env.RESTORE_SESSION_ID || "";
 const CURRENT_CLEARANCE_SELECTOR =

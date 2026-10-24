@@ -97,9 +97,11 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ProofRuns do
   def authorize!(_, _, _), do: Repo.rollback(:provider_unverified)
 
   def promote(%Lease{} = lease) do
-    Admission.with_lease(lease, fn run, now ->
+    Admission.with_lease(lease, fn run, _now, guard ->
       binding = Repo.get(Binding, run.id, log: false) || Repo.rollback(:proof_incomplete)
       connection = connection!(lease.scope, binding.connection_id)
+      authorize!(run, connection, Admission.refresh!(guard))
+      now = Admission.refresh!(guard)
       authorize!(run, connection, now)
       digest = ProfileProof.digest(connection.selections[run.profile])
 

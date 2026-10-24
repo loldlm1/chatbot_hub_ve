@@ -87,17 +87,15 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
     }
   end
 
-  def normalize_response(response, context, opts \\ [])
-
-  def normalize_response(%Response{tool_calls: [_ | _]} = response, _context, _opts),
+  def normalize_response(%Response{tool_calls: [_ | _]} = response, _context),
     do: {:ok, response, none()}
 
-  def normalize_response(%Response{} = response, context, opts) do
+  def normalize_response(%Response{} = response, context) do
     with {:ok, answer_text, requested_presentation} <- answer_parts(response),
          {:ok, presentation, presentation_issue} <-
            validate_presentation(requested_presentation, context),
          {:ok, answer_text, presentation, presentation_issue} <-
-           grounded_answer(answer_text, presentation, presentation_issue, context, opts) do
+           grounded_answer(answer_text, presentation, presentation_issue, context) do
       metadata =
         (response.metadata || %{})
         |> Map.put(@contract_metadata_key, internal_map(presentation))
@@ -111,38 +109,6 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
        }, presentation}
     end
   end
-
-  def validate_planner_fast_path(answer_text, source) when is_binary(answer_text) do
-    with {:ok, answer_text} <- normalize_answer_text(answer_text),
-         :ok <- validate_planner_fast_path_claims(answer_text, source) do
-      :ok
-    end
-  end
-
-  def validate_planner_fast_path(_answer_text, _source),
-    do:
-      {:error,
-       invalid_contract_error("Planner fast-path answer is invalid", "invalid_fast_path_answer")}
-
-  def recoverable_planner_fast_path_boundary?(%Error{metadata: metadata}) when is_map(metadata) do
-    metadata["planner_fast_path"] == true and metadata["capability_gap_recoverable"] == true
-  end
-
-  def recoverable_planner_fast_path_boundary?(_error), do: false
-
-  def planner_fast_path_capability_gap_category(%Error{metadata: metadata})
-      when is_map(metadata) do
-    case metadata["capability_gap_category"] do
-      category
-      when category in ["mutable_commerce", "read_only_volatile_facts", "security_boundary"] ->
-        category
-
-      _other ->
-        "other"
-    end
-  end
-
-  def planner_fast_path_capability_gap_category(_error), do: "other"
 
   def public_grounding_metadata(nil, _presentation), do: %{}
 
@@ -329,11 +295,11 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
     end
   end
 
-  defp grounded_answer(answer_text, presentation, presentation_issue, context, opts) do
+  defp grounded_answer(answer_text, presentation, presentation_issue, context) do
     claim_report = AnswerClaims.extract(answer_text)
 
     unsupported_claims =
-      unsupported_claims(claim_report, presentation, context, answer_text, opts)
+      unsupported_claims(claim_report, presentation, context)
 
     if unsupported_claims == [] do
       {:ok, answer_text, presentation, presentation_issue}
@@ -395,41 +361,13 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
     |> Map.take(@public_card_fields)
   end
 
-  defp unsupported_claims(%{"claims" => claims}, presentation, context, answer_text, opts)
-       when is_list(claims) do
+  defp unsupported_claims(%{"claims" => claims}, presentation, context) when is_list(claims) do
     claims
-    |> Enum.reject(
-      &(claim_supported?(&1, presentation, context) or
-          capability_gap_limitation_claim_allowed?(&1, answer_text, opts))
-    )
+    |> Enum.reject(&claim_supported?(&1, presentation, context))
     |> Enum.map(&safe_unsupported_claim/1)
   end
 
-  defp unsupported_claims(_claim_report, _presentation, _context, _answer_text, _opts), do: []
-
-  defp validate_planner_fast_path_claims(answer_text, source) do
-    claim_report = AnswerClaims.extract(answer_text)
-
-    unsupported_claims =
-      claim_report
-      |> Map.get("claims", [])
-      |> Enum.reject(&planner_fast_path_claim_allowed?/1)
-      |> Enum.map(&safe_unsupported_claim/1)
-
-    if unsupported_claims == [] do
-      :ok
-    else
-      {:error,
-       invalid_contract_error(
-         "Planner fast-path answer includes unsupported grounded claims",
-         "unsupported_grounding_claims",
-         planner_fast_path_grounding_metadata(claim_report, unsupported_claims, source)
-       )}
-    end
-  end
-
-  defp planner_fast_path_claim_allowed?(%{"polarity" => "limitation"}), do: true
-  defp planner_fast_path_claim_allowed?(_claim), do: false
+  defp unsupported_claims(_claim_report, _presentation, _context), do: []
 
   defp claim_supported?(%{"polarity" => "limitation"}, _presentation, _context), do: true
 
@@ -475,41 +413,6 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
        do: false
 
   defp claim_supported?(_claim, _presentation, _context), do: true
-
-  defp capability_gap_limitation_claim_allowed?(%{"category" => category}, answer_text, opts)
-       when category in ["price", "purchasability", "payment_method", "store_policy"] do
-    capability_gap_context?(opts) and AnswerClaims.capability_limitation_text?(answer_text)
-  end
-
-  defp capability_gap_limitation_claim_allowed?(_claim, _answer_text, _opts), do: false
-
-  defp capability_gap_context?(opts) when is_list(opts) do
-    opts
-    |> Keyword.get(:planner_state, %{})
-    |> planner_state_decision()
-    |> capability_gap_decision?()
-  end
-
-  defp capability_gap_context?(_opts), do: false
-
-  defp planner_state_decision(%{decision: decision}) when is_map(decision), do: decision
-  defp planner_state_decision(%{"decision" => decision}) when is_map(decision), do: decision
-  defp planner_state_decision(decision) when is_map(decision), do: decision
-  defp planner_state_decision(_planner_state), do: %{}
-
-  defp capability_gap_decision?(decision) when is_map(decision) do
-    action = Map.get(decision, :turn_action, Map.get(decision, "turn_action"))
-
-    category =
-      Map.get(
-        decision,
-        :capability_gap_category,
-        Map.get(decision, "capability_gap_category")
-      )
-
-    action == "capability_gap" and
-      category in ["mutable_commerce", "read_only_volatile_facts", "security_boundary", "other"]
-  end
 
   defp selected_citations_for_grounding(%RAGContext{} = context, presentation) do
     selected_citations(context, presentation)
@@ -632,65 +535,11 @@ defmodule AgenticAssistantPlatformVe.Chat.RecommendationPresentation do
     |> Map.new()
   end
 
-  defp planner_fast_path_grounding_metadata(claim_report, unsupported_claims, source) do
-    categories =
-      unsupported_claims
-      |> Enum.map(& &1["category"])
-      |> Enum.reject(&is_nil/1)
-      |> Enum.uniq()
-
-    claim_kinds = unsupported_claim_kinds(unsupported_claims)
-    recoverable? = recoverable_planner_fast_path_claims?(unsupported_claims)
-
-    AnswerClaims.safe_metadata(claim_report)
-    |> Map.merge(%{
-      "grounding_validation" => AnswerClaims.version(),
-      "planner_fast_path" => true,
-      "answer_source" => safe_answer_source(source),
-      "unsupported_claim_count" => length(unsupported_claims),
-      "unsupported_claim_categories" => categories,
-      "unsupported_claim_kinds" => claim_kinds,
-      "capability_gap_recoverable" => recoverable?,
-      "capability_gap_category" => capability_gap_category(categories),
-      "capability_gap_recovery_reason" => capability_gap_recovery_reason(recoverable?),
-      "evidence_status" => "planner_fast_path_no_grounding_context",
-      "repair_instruction" =>
-        "remove_or_qualify_unsupported_visible_claims_or_choose_evidence_path"
-    })
-    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
-    |> Map.new()
-  end
-
   defp unsupported_claim_kinds(unsupported_claims) do
     unsupported_claims
     |> Enum.map(& &1["claim_kind"])
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
-  end
-
-  defp recoverable_planner_fast_path_claims?(unsupported_claims) do
-    Enum.any?(unsupported_claims, fn claim ->
-      claim["category"] in ["purchasability", "store_policy"]
-    end)
-  end
-
-  defp capability_gap_category(categories) do
-    cond do
-      "purchasability" in categories -> "mutable_commerce"
-      "store_policy" in categories -> "read_only_volatile_facts"
-      true -> "other"
-    end
-  end
-
-  defp capability_gap_recovery_reason(true), do: "planner_fast_path_current_runtime_boundary"
-  defp capability_gap_recovery_reason(false), do: nil
-
-  defp safe_answer_source(source) do
-    source
-    |> to_string()
-    |> String.replace(~r/[^a-z0-9_:-]+/i, "_")
-    |> String.trim("_")
-    |> String.slice(0, 80)
   end
 
   defp evidence_status(%RAGContext{metadata: metadata}) when is_map(metadata) do

@@ -3,18 +3,6 @@ defmodule AgenticAssistantPlatformVe.Chat.AssistantVoiceTest do
 
   alias AgenticAssistantPlatformVe.Chat.AssistantVoice
 
-  test "planner voice is compact and visible-output focused" do
-    voice = AssistantVoice.planner()
-
-    assert voice =~ "<voz_del_asistente>"
-    assert voice =~ "persona practica de tienda"
-    assert voice =~ "una sola aclaracion util"
-    assert String.length(voice) < 320
-    refute voice =~ "answer_now"
-    refute voice =~ "needs_clarification"
-    refute voice =~ "tool_calls"
-  end
-
   test "final answer voice is human-like without internal tool instructions" do
     voice = AssistantVoice.final_answer()
 

@@ -29,30 +29,6 @@ defmodule AgenticAssistantPlatformVe.Assistants.ExpertiseTest do
     refute prompt =~ "No inventes stock"
   end
 
-  test "compiles organization assistant planner expertise with bounded fields" do
-    profile = %ExpertiseProfile{
-      enabled: true,
-      store_domain: "Mall multi-tienda",
-      customer_segments: ["familias"],
-      jobs_to_be_done: ["comparar tiendas por categoria"],
-      language_guidance: ["tolerar venezolanismos e incompletitud"],
-      selection_dimensions: ["categoria", "disponibilidad reportada"],
-      disambiguation_policy: ["preguntar categoria cuando falte"],
-      niche_boundaries: ["no mezclar catalogos fuera del alcance"],
-      operator_notes: "Solo owners"
-    }
-
-    prompt = Expertise.compile_for_planner(profile)
-
-    assert prompt =~ "<store_domain>Mall multi-tienda</store_domain>"
-    assert prompt =~ "<job>comparar tiendas por categoria</job>"
-    assert prompt =~ "<guidance>tolerar venezolanismos e incompletitud</guidance>"
-    assert prompt =~ "<dimension>categoria</dimension>"
-    assert prompt =~ "<boundary>no mezclar catalogos fuera del alcance</boundary>"
-    refute prompt =~ "familias"
-    refute prompt =~ "Solo owners"
-  end
-
   test "preview reports trimming and safety warnings" do
     profile = %ExpertiseProfile{
       enabled: true,

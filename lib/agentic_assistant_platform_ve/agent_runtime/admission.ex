@@ -5,8 +5,13 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
   alias AgenticAssistantPlatformVe.AgentRuntime.{Lease, Limits, Run, Scope}
 
   # A transaction-only gate, never held while tools, model calls or people run.
-  # All admission mutations take this first, then scope, then root/run rows.
+  # Financial/control mutations take this exclusively. Lease work, claims and
+  # preparation share it, then lock root before child. Dedicated capacity locks
+  # serialize only membership changes; heartbeat takes root then provider capacity.
+  # A shared callback must never upgrade the global gate.
   @gate 7_866_359_101
+  @root_capacity 7_866_359_102
+  @provider_capacity 7_866_359_103
 
   def transaction(fun) when is_function(fun, 1) do
     Repo.transaction(fn ->
@@ -17,21 +22,36 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
   end
 
   def claim(scope, id) do
-    transaction(fn now ->
+    shared_transaction(fn ->
       unless Limits.enabled?(), do: Repo.rollback(:runtime_disabled)
       Scope.lock!(scope)
-      run = get_locked!(scope, id)
-      Scope.run!(run, now)
+      query = Scope.owned_query(Run, scope)
+
+      candidate =
+        Repo.one(from(r in query, where: r.id == ^id), log: false) ||
+          Repo.rollback(:scope_unavailable)
+
+      root = get_locked!(scope, candidate.root_id)
+      run = if candidate.id == root.id, do: root, else: get_locked!(scope, id)
+      %{rows: [[now]]} = Repo.query!("SELECT clock_timestamp()", [], log: false)
+      deadlines = Scope.run!(run, now)
       unless run.status == "queued", do: Repo.rollback(:run_owned)
+      if DateTime.compare(run.queued_until, now) != :gt, do: Repo.rollback(:queue_expired)
+
+      # Contended root admission must release its connection for existing work.
+      # Oban retries capacity_unavailable without extending the queue deadline.
+      # Children only validate their locked parent and do not consume root slots.
+      available? = is_nil(run.parent_id) && try_root_capacity!()
+      %{rows: [[now]]} = Repo.query!("SELECT clock_timestamp()", [], log: false)
+      require_authority!(deadlines, now)
       if DateTime.compare(run.queued_until, now) != :gt, do: Repo.rollback(:queue_expired)
 
       root_fence =
         if is_nil(run.parent_id) do
+          unless available?, do: Repo.rollback(:capacity_unavailable)
           require_capacity!(scope, run.profile, now)
           run.fence + 1
         else
-          root = get_locked!(scope, run.root_id)
-
           unless root.status == "running" and DateTime.compare(root.lease_until, now) == :gt,
             do: Repo.rollback(:stale_execution)
 
@@ -66,13 +86,45 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
   end
 
   def with_lease(%Lease{} = lease, fun) when is_function(fun, 2) do
-    transaction(fn now -> fun.(validate!(lease, now), now) end)
+    with_lease(lease, fn run, now, _guard -> fun.(run, now) end)
   end
 
-  def validate!(%Lease{} = lease, now) do
+  def with_lease(%Lease{} = lease, fun) when is_function(fun, 3) do
+    shared_transaction(fn ->
+      {run, now, guard} = validate!(lease)
+      fun.(run, now, guard)
+    end)
+  end
+
+  defp shared_transaction(fun) do
+    Repo.transaction(fn ->
+      Repo.query!("SELECT pg_advisory_xact_lock_shared($1)", [@gate], log: false)
+      fun.()
+    end)
+  end
+
+  defp lock_root_capacity!,
+    do: Repo.query!("SELECT pg_advisory_xact_lock($1)", [@root_capacity], log: false)
+
+  defp try_root_capacity! do
+    %{rows: [[available?]]} =
+      Repo.query!("SELECT pg_try_advisory_xact_lock($1)", [@root_capacity], log: false)
+
+    available?
+  end
+
+  @doc false
+  # Requires the shared global gate and root row first; held until commit.
+  def lock_provider_capacity!,
+    do: Repo.query!("SELECT pg_advisory_xact_lock($1)", [@provider_capacity], log: false)
+
+  defp validate!(%Lease{} = lease) do
     unless Limits.enabled?(), do: Repo.rollback(:runtime_disabled)
     Scope.lock!(lease.scope)
-    run = get_locked!(lease.scope, lease.run_id)
+    root = get_locked!(lease.scope, lease.root_id)
+    run = if lease.run_id == root.id, do: root, else: get_locked!(lease.scope, lease.run_id)
+    # Locks can wait past a deadline. Never validate using a pre-wait timestamp.
+    %{rows: [[now]]} = Repo.query!("SELECT clock_timestamp()", [], log: false)
 
     valid =
       run.status == "running" and run.root_id == lease.root_id and
@@ -82,18 +134,43 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
 
     unless valid, do: Repo.rollback(:stale_execution)
     AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.current!(run, now)
-    Scope.run!(run, now)
+    deadlines = Scope.run!(run, now)
 
     if run.parent_id do
-      root = get_locked!(lease.scope, run.root_id)
-
       unless root.status == "running" and root.fence == lease.root_fence and
                DateTime.compare(root.lease_until, now) == :gt and
                DateTime.compare(root.active_until, now) == :gt,
              do: Repo.rollback(:stale_execution)
     end
 
-    run
+    guard = %{run: run, root: root, deadlines: deadlines}
+    {run, refresh!(guard), guard}
+  end
+
+  @doc false
+  # Valid only inside the transaction holding these root and authority locks.
+  # Reuse locked facts after later locks rather than repeating authorization SQL.
+  def refresh!(%{run: run, root: root, deadlines: deadlines}) do
+    %{rows: [[now]]} = Repo.query!("SELECT clock_timestamp()", [], log: false)
+    require_live!(run, now)
+    if run.parent_id, do: require_live!(root, now)
+    AgenticAssistantPlatformVe.AgentRuntime.ContentLifetime.current!(run, now)
+
+    require_authority!(deadlines, now)
+    now
+  end
+
+  defp require_authority!(deadlines, now) do
+    Enum.each(deadlines, fn {reason, expiry} ->
+      unless expiry && DateTime.compare(expiry, now) == :gt, do: Repo.rollback(reason)
+    end)
+  end
+
+  defp require_live!(run, now) do
+    unless run.lease_until && run.active_until &&
+             DateTime.compare(run.lease_until, now) == :gt &&
+             DateTime.compare(run.active_until, now) == :gt,
+           do: Repo.rollback(:stale_execution)
   end
 
   def consume(%Lease{} = lease, counter) when counter in [:provider_calls, :tool_calls] do
@@ -115,7 +192,12 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
   end
 
   def heartbeat(%Lease{} = lease) do
-    with_lease(lease, fn run, now ->
+    with_lease(lease, fn run, _now, guard ->
+      # Renewal changes the expiry-filtered membership counted by both allocators.
+      lock_root_capacity!()
+      lock_provider_capacity!()
+      now = refresh!(guard)
+
       run =
         update!(run, %{
           lease_until:
@@ -199,19 +281,32 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Admission do
 
     limit = if profile == "admin", do: Limits.get(:admin_roots), else: Limits.get(:store_roots)
 
-    if Repo.aggregate(from(r in active, where: r.profile == ^profile), :count, log: false) >=
-         limit,
-       do: Repo.rollback(:capacity_unavailable)
+    scoped =
+      case scope do
+        {:tenant, id} -> dynamic([r], r.tenant_id == ^id and is_nil(r.organization_id))
+        {:organization, id} -> dynamic([r], r.organization_id == ^id and is_nil(r.tenant_id))
+      end
 
-    scoped = Scope.owned_query(active, scope)
+    selection = %{
+      total: dynamic([r], count(r.id)),
+      scoped: dynamic([r], filter(count(r.id), ^scoped))
+    }
+
+    counts =
+      Repo.one(
+        from(r in active,
+          where: r.profile == ^profile,
+          select: ^selection
+        ),
+        log: false
+      )
 
     scope_limit =
       if profile == "admin",
         do: Limits.get(:admin_scope_roots),
         else: Limits.get(:store_scope_roots)
 
-    if Repo.aggregate(from(r in scoped, where: r.profile == ^profile), :count, log: false) >=
-         scope_limit,
-       do: Repo.rollback(:capacity_unavailable)
+    if counts.total >= limit or counts.scoped >= scope_limit,
+      do: Repo.rollback(:capacity_unavailable)
   end
 end

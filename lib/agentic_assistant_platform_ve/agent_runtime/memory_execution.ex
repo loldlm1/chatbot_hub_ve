@@ -24,7 +24,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution do
   alias AgenticAssistantPlatformVe.{AgentMemory, AgentRuntime, Repo, Tenants}
   alias AgenticAssistantPlatformVe.AgentMemory.{Event, Session}
   alias AgenticAssistantPlatformVe.AgentMemory.Prompts.{MemoryDeriver, MemoryValidator}
-  alias AgenticAssistantPlatformVe.AgentRuntime.{Admission, Limits, Run, Scope}
+  alias AgenticAssistantPlatformVe.AgentRuntime.{Admission, ContentLifetime, Limits, Run, Scope}
   alias __MODULE__.Cycle
 
   @projection [max_events: 24, max_input_tokens: 1_800, max_output_tokens: 900]
@@ -268,7 +268,30 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.MemoryExecution do
                cycle.source_message_hash,
            do: Repo.rollback(:memory_sources_unavailable)
 
-    %{run: run, cycle: cycle, scope: scope, memory_session: memory, events: selected}
+    # These source rows are already locked above. Preserve their original hash
+    # projection while carrying exact temporal authority through later waits.
+    message_expiry =
+      Repo.one!(
+        from(m in AgenticAssistantPlatformVe.Chat.Message,
+          where:
+            m.tenant_id == ^tenant_id and m.chat_session_id == ^memory.chat_session_id and
+              m.id in ^message_ids,
+          select: min(m.retention_until)
+        ),
+        log: false
+      )
+
+    authority_expiry =
+      Enum.reduce(selected, message_expiry, &ContentLifetime.earliest(&1.expires_at, &2))
+
+    %{
+      run: run,
+      cycle: cycle,
+      scope: scope,
+      memory_session: memory,
+      events: selected,
+      authority_expires_at: authority_expiry
+    }
   end
 
   def authorize!(_, _), do: Repo.rollback(:memory_binding_unavailable)

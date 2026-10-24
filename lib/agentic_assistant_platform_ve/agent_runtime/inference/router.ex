@@ -17,14 +17,17 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
   alias Dispatch.Permit
 
   @eligible ~w(quota unavailable timeout)
+  @invocation_namespace 7_866_359
 
   def prepare(%Lease{} = lease, %{input_tokens: input, max_tokens: output} = request)
       when is_integer(input) and input >= 0 and is_integer(output) and output > 0 do
-    Admission.with_lease(lease, fn run, now ->
-      Settlement.reap!(now)
-      root = Admission.get_locked!(lease.scope, run.root_id)
-      invocation = Map.get(request, :invocation_id, Ecto.UUID.generate())
-      unless match?({:ok, _}, Ecto.UUID.cast(invocation)), do: Repo.rollback(:invalid_invocation)
+    # Maintenance takes global exclusivity only when stale rows actually exist.
+    # Never enter it from the shared preparation transaction.
+    Settlement.reap_if_needed()
+
+    Admission.with_lease(lease, fn run, _now, guard ->
+      root = guard.root
+      invocation = invocation!(Map.get(request, :invocation_id, Ecto.UUID.generate()))
 
       prior =
         Repo.all(
@@ -47,7 +50,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
 
       last = List.last(sent)
       provider = choose!(root, last)
-      connection = connection!(lease.scope, provider, run, now)
+      {connection, _now} = connection!(lease.scope, provider, run, guard)
       selection = connection.selections[run.profile]
       ceiling = if run.profile == "admin", do: 64_000, else: 16_000
 
@@ -66,14 +69,15 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
           )
         )
 
-      slots!(account, lane, root.purpose == "memory", now)
+      # Row/owner checks can wait independently. Only membership and reservation
+      # mutations serialize globally; refresh every deadline after that wait.
+      Admission.lock_provider_capacity!()
+      now = current_connection!(connection, run, guard)
 
-      prepared =
-        Repo.aggregate(
-          from(d in Dispatch, where: d.root_id == ^root.id and d.status == "prepared"),
-          :count,
-          log: false
-        )
+      if quote && DateTime.compare(quote.valid_until, now) != :gt,
+        do: Repo.rollback(:pricing_unavailable)
+
+      prepared = slots!(account, lane, root.purpose == "memory", root.id, now)
 
       if root.provider_calls + prepared >= Limits.calls(root.profile),
         do: Repo.rollback(:root_budget_exhausted)
@@ -137,21 +141,25 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
 
   def start(%Permit{} = permit, %Lease{} = lease, body)
       when is_binary(body) and byte_size(body) <= 1_048_576 do
+    # Preparation already reserved the slot and liability. The shared gate
+    # still excludes settlement/release; the root lock permits only one send.
     result =
-      Admission.with_lease(lease, fn run, now ->
+      Admission.with_lease(lease, fn run, _now, guard ->
         dispatch = owned!(permit)
         unless dispatch.status == "prepared", do: Repo.rollback(:dispatch_consumed)
 
-        unless dispatch.run_id == run.id and dispatch.fence == run.fence and
-                 DateTime.compare(dispatch.permit_until, now) == :gt,
-               do: Repo.rollback(:stale_execution)
+        unless dispatch.run_id == run.id and dispatch.fence == run.fence,
+          do: Repo.rollback(:stale_execution)
 
-        root = Admission.get_locked!(lease.scope, run.root_id)
+        root = guard.root
 
         if root.selected_provider && root.selected_provider != dispatch.provider,
           do: Repo.rollback(:provider_route_changed)
 
-        connection = connection!(lease.scope, dispatch.provider, run, now)
+        {connection, now} = connection!(lease.scope, dispatch.provider, run, guard)
+
+        if DateTime.compare(dispatch.permit_until, now) != :gt,
+          do: Repo.rollback(:stale_execution)
 
         unless connection.id == dispatch.connection_id and
                  connection.auth_version == dispatch.auth_version and
@@ -241,29 +249,56 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
     root.selected_provider || if(last.provider == "openai", do: "openrouter", else: last.provider)
   end
 
-  defp connection!(scope, provider, run, now) do
+  defp connection!(scope, provider, run, guard) do
     query = Scope.owned_query(ProviderConnection, scope)
 
     connection =
       Repo.one(from(c in query, where: c.provider == ^provider, lock: "FOR SHARE"), log: false)
+
+    now = current_connection!(connection, run, guard)
+    {connection, now}
+  end
+
+  defp current_connection!(connection, run, guard) do
+    now = Admission.refresh!(guard)
 
     unless connection && connection.status in ["ready", "pending_proof"] &&
              connection.encrypted_credentials &&
              is_nil(connection.refresh_lease),
            do: Repo.rollback(:provider_unverified)
 
-    if run.purpose == "proof" do
-      ProofRuns.authorize!(run, connection, now)
-    else
-      unless connection.status == "ready" and ProfileProof.valid?(connection, run.profile),
-        do: Repo.rollback(:provider_unverified)
-    end
+    now =
+      if run.purpose == "proof" do
+        ProofRuns.authorize!(run, connection, now)
+        fresh = Admission.refresh!(guard)
+        ProofRuns.authorize!(run, connection, fresh)
+        fresh
+      else
+        unless connection.status == "ready" and ProfileProof.valid?(connection, run.profile),
+          do: Repo.rollback(:provider_unverified)
+
+        now
+      end
 
     if connection.auth_mode == "oauth" and
          (is_nil(connection.expires_at) or DateTime.compare(connection.expires_at, now) != :gt),
        do: Repo.rollback(:provider_unverified)
 
-    connection
+    now
+  end
+
+  defp invocation!(value) do
+    invocation =
+      case Ecto.UUID.cast(value) do
+        {:ok, canonical} -> canonical
+        :error -> Repo.rollback(:invalid_invocation)
+      end
+
+    # Separate two-key advisory namespace; collisions only serialize extra work.
+    # Canonical identity prevents alternate UUID spellings from bypassing ownership.
+    <<key::signed-32, _::binary>> = :crypto.hash(:sha256, invocation)
+    Repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [@invocation_namespace, key], log: false)
+    invocation
   end
 
   defp quote!("openai", _, _, _), do: nil
@@ -275,24 +310,37 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Router do
     end
   end
 
-  defp slots!(account, lane, background, now) do
-    active =
-      from(d in Dispatch, where: d.status in ["prepared", "in_flight"] and d.permit_until > ^now)
-
-    count = fn query -> Repo.aggregate(query, :count, log: false) end
+  defp slots!(account, lane, background, root_id, now) do
+    counts =
+      Repo.one(
+        from(d in Dispatch,
+          where:
+            d.status in ["prepared", "in_flight"] and
+              (d.permit_until > ^now or (d.root_id == ^root_id and d.status == "prepared")),
+          select: %{
+            total: filter(count(d.id), d.permit_until > ^now),
+            lane: filter(count(d.id), d.permit_until > ^now and d.lane == ^lane),
+            account: filter(count(d.id), d.permit_until > ^now and d.account_digest == ^account),
+            background: filter(count(d.id), d.permit_until > ^now and d.background),
+            prepared: filter(count(d.id), d.root_id == ^root_id and d.status == "prepared")
+          }
+        ),
+        log: false
+      )
 
     lane_limit =
       if lane == "admin",
         do: Limits.get(:admin_provider_slots),
         else: Limits.get(:non_admin_provider_slots)
 
-    if count.(active) >= Limits.get(:provider_slots) or
-         count.(from(d in active, where: d.lane == ^lane)) >= lane_limit or
-         count.(from(d in active, where: d.account_digest == ^account)) >=
+    if counts.total >= Limits.get(:provider_slots) or
+         counts.lane >= lane_limit or
+         counts.account >=
            Limits.get(:account_provider_slots) or
-         (background and
-            count.(from(d in active, where: d.background)) >= Limits.get(:background_slots)),
+         (background and counts.background >= Limits.get(:background_slots)),
        do: Repo.rollback(:provider_capacity)
+
+    counts.prepared
   end
 
   defp provider_atom("openai"), do: :openai

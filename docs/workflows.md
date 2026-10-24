@@ -26,7 +26,16 @@ A run has exactly one tenant or organization owner. Organization retrieval
 membership does not provide a tenant's credentials, admission or allowance.
 Each execution reloads active scope/session/knowledge bindings and its fence.
 Late workers cannot publish, checkpoint, promote memory or spend through a
-superseded lease. A heartbeat renews the 15-second lease every five seconds.
+superseded lease. A heartbeat renews the 15-second lease every five seconds. Ordinary lease work
+shares a transaction advisory gate and locks root before child. Claims and
+provider preparation share that gate, with separate short capacity locks around
+counts and reservations. Root claims use a transaction try-lock and native Oban
+snoozing under contention, releasing database connections between retries without
+extending the original queue deadline. Heartbeats take both capacity locks before extending
+counted leases. Financial settlement and control mutations take global
+exclusivity; callbacks never upgrade the shared gate. Invocation ownership uses
+canonical UUIDs and a separate advisory namespace. Validation refreshes database
+time after authority locks and later capacity/provider waits.
 
 Global root limits are 50 storefront and five admin, independently of tenant
 count. Scope limits are five storefront/one admin, with one active generation
@@ -35,7 +44,8 @@ are 90/600 seconds, queue waits 30/120 seconds, actual provider calls six/24,
 tools eight/40 and children zero/two. Admin children are reserved for bounded
 read-only depth-one work; they cannot acquire independent budgets or approval.
 These are implemented operational ceilings, not a provider-throughput SLA.
-The 55-root ten-minute two-node capacity acceptance remains a later gate.
+The 55-root ten-minute two-node synthetic capacity acceptance passed locally;
+admission and end-to-end queue latency are reported separately in [operations](operations.md).
 
 The public turn and generation bind the native root. Repeated client turn IDs
 reuse that turn. Retry increments its generation; cancellation prevents late

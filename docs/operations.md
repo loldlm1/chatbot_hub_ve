@@ -91,7 +91,7 @@ calls, eight/40 tools and zero/two read-only children respectively.
 For the explicit two-node regression, select the owned
 `agentic_assistant_platform_ve_test_codex_agent_cluster` database through
 `AGENT_RUNTIME_CLUSTER_TEST_DATABASE_NAME` before startup, then run
-`mix test test/agentic_assistant_platform_ve/agent_runtime/cluster_recovery_test.exs test/agentic_assistant_platform_ve/agent_runtime/inference/financial_concurrency_test.exs --include agent_cluster`.
+`mix test test/agentic_assistant_platform_ve/agent_runtime/cluster_recovery_test.exs test/agentic_assistant_platform_ve/agent_runtime/provider_recovery_test.exs test/agentic_assistant_platform_ve/agent_runtime/lease_concurrency_test.exs test/agentic_assistant_platform_ve/agent_runtime/inference/financial_concurrency_test.exs --include agent_cluster`.
 This selects a normal connection pool; ordinary tests retain SQL Sandbox and
 exclude the cluster cohort. Use at least three online schedulers so the pool can
 hold five independent race connections plus its coordinator. Stop only owned
@@ -199,8 +199,31 @@ Local trace/retention validation passed 782 native tests and all six quality
 checks, plus three migration up/down/reapply checks with exact schema rollback.
 Nine pinned-certificate Chromium checks cover the served frame/widget on desktop,
 390px and keyboard paths. Private frame APIs were synthetic in that browser
-cohort; native cross-service MCP evidence is separate. Native dashboard mounting
-and 55-root capacity acceptance remain later gates.
+cohort; native cross-service MCP evidence is separate. The subsequent native
+Rails dashboard increment passed its full 951-test suite, native per-staff consent,
+qualified single-use writes and receipt reconciliation over local HTTPS. Nine
+bounded browser cases cover store switching, logout, revocation, trace denial and
+synthetic provider limits/fallback. These establish local integration behavior.
+
+On 2026-10-24, the isolated synthetic capacity cohort completed 25 waves / 1,375
+roots in 610.7 seconds across two BEAM nodes, with all 50 storefront/five admin
+roots observed active together. Admission-to-first-event p50/p95 was 0.53/1.31s;
+enqueue-to-admission p95 was 7.64s and enqueue-to-first-event p95 was 8.04s.
+Throughput was 135.1 roots/minute; maximum sampled peer memory was 177.1 MB and
+peer database round-trip p95 was 3.38ms. Each peer used eight database
+connections and two schedulers. The controlled runner honored native worker
+snoozes; it does not establish native scheduler throughput or external inference
+capacity. Separate native Oban/node-loss tests cover recovery and unknown funded
+dispatches, preserving their financial holds while reclaiming provider slots.
+
+Final local checks passed: `mix precommit` reported 774 tests, zero failures and
+31 explicit cluster/capacity exclusions; the separate distributed cohort passed
+29 tests, and all six quality gates passed. TypeScript, development/production
+assets and the assembled release passed. A fresh owned database applied all 96
+migrations; native HTTPS health and the public widget asset passed certificate
+verification. Five final native admin browser cases and four desktop/phone
+economics/quota checks passed. Seven applied Rails operations matched exactly
+seven native Phoenix receipts, with no active roots or unsettled fallback holds.
 Live eligible OpenAI OAuth proof remains pending under the user's sequencing
 amendment; unverified connections stay disabled.
 
