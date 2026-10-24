@@ -22,6 +22,13 @@ under Elixir1.19.6/OTP28.5.0.8; obsolete filters were removed after the
 upgrade and runtime retirement. `list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
 changes rather than broadening suppression.
 
+A PLT can retain paths to a removed toolchain despite matching version labels.
+In an owned disposable workspace, resolve the existing Mix archive directory before
+selecting a fresh private `MIX_HOME`; point `MIX_ARCHIVES` to that existing directory
+and rerun quality. Rebuild only that workspace's owned project PLT/hash files.
+Preserve shared and foreign caches. This isolates analysis storage without changing
+checks, thresholds or source annotations.
+
 `mix setup` creates/migrates the selected dev DB, initializes the owned database and builds
 assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
 never use it against preserved data. For isolated checks, choose a unique absent
@@ -159,6 +166,54 @@ teardown and scoped owner diagnostics with zero page errors. Synthetic readiness
 was disabled and its widget key revoked afterward. This does not prove real
 OAuth inference or the later admin/retention/capacity increments. Debug-log
 regressions cover native widget persistence and both public search aliases.
+
+## Project agent and visual review checks
+
+Project roles and skill routing live in [AGENTS.md](../AGENTS.md#specialists-and-committed-guidance).
+Use `ve_phoenix_researcher` for domain evidence, `ve_widget_typescript` for widget
+runtime concerns, `ve_web_ui_ux` for visual direction/UX, and
+`ve_platform_reviewer` for independent review of any assigned helper output and
+the main implementation. Main owns all writes and runs at most two read-only
+helpers concurrently. Global generic roles remain separate; task labels alone
+do not select the profile.
+
+After profile changes, use a fresh native client/thread and verify discovery from
+both the Git root and a nested directory such as `assets/`. Each profile resolves
+`git rev-parse --show-toplevel` before reading project-relative documents/skills.
+Record native role/model/effort metadata and actual committed SKILL.md reads;
+exercise both frontend specialists from nested cwd. Config parsing, a helper's
+self-report or a daemon-wide agent list cannot replace this evidence. A missing
+role or stale tool roster needs a fresh supported client/reload, not a silent
+generic-role substitution. Provider and permissions remain inherited.
+
+For an authorized visual change:
+
+1. UI/UX proposes coherent directions/references and explains the human task,
+   typography, palette, hierarchy, composition and motion tradeoffs. Main resolves
+   required design choices and creates mockups/code; technical correctness and
+   aesthetic quality both matter.
+2. Main runs the applicable native checks, then captures the real local UI using
+   existing Playwright and safe fixture data. Select relevant desktop/tablet/phone
+   and loading/empty/error states; compare before/after when available. Save images
+   outside Git in private task storage. Playwright's normal failure-only screenshots
+   do not supply deliberate successful captures; confirm page/assets are ready.
+3. UI/UX and reviewer independently open relevant files with native `view_image`,
+   naming each image actually inspected and its viewport/state. Findings cite
+   visible observations and distinguish aesthetic judgment from observed usability.
+   Image filenames, summaries and passing tests do not prove image inspection.
+4. Main reconciles findings, makes changes and reruns invalidated checks/captures.
+   Add keyboard/focus, semantic/accessibility and interaction evidence as needed;
+   screenshots cannot establish those behaviors or real-human comprehension.
+
+Use bounded evidence and the [debugging protocol](#debugging). Avoid credentials,
+private transcripts/prompts, raw provider/tool bodies and sensitive UI state in
+captures. A logged-out `/admin/login` GET in a fresh context can demonstrate the
+capture/image-inspection route without owner or tenant fixtures; it does not
+validate other application surfaces or a design improvement. Check the configured
+browser executable before capture: an installed Playwright package does not prove
+its matching browser is present. Report missing runtime/browser/image access and
+leave the affected acceptance incomplete rather than inventing visual results.
+No new service, browser installation, dependency or redesign follows implicitly.
 
 ## Onboarding and derived catalog
 

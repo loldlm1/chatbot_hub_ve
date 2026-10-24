@@ -78,8 +78,13 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 
 ## Implemented state and limits
 
-- Technical rename and chunk/keyword search are implemented. Four pinned shared
-  skills and two native read-only specialist roles are committed locally.
+- Technical rename and chunk/keyword search are implemented. Four named native
+  read-only project roles select nine pinned upstream skill bundles plus the
+  project-owned runtime-contract skill. Main owns all deliberate writes; at most
+  two helpers run concurrently. Actual native role/model/effort/local-skill and
+  image-open evidence is required; parsed configuration alone proves neither.
+  See the [agent guide](../AGENTS.md) and
+  [visual review workflow](operations.md#project-agent-and-visual-review-checks).
 - The storefront cutover uses one immutable BeamWeaver profile, fenced native
   runs/checkpoints, strict catalog evidence and compatible Chat/widget entrypoints.
   Legacy LLM orchestration, provider parsers, builder/compiler, assignment/eval

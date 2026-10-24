@@ -9,33 +9,82 @@
   `git status --short` before edits. Explicit user scope and host precedence apply.
 - Main owns every deliberate write. At most two read-only leaf helpers, no
   descendants, delegated implementation, cache writes, tests or service launches.
-- Local work for the accepted compatibility and agent-runtime replacement plans. No defined staging or
-  production VPS: no remote access, deployment, push or merge is authorized.
-  The agent-runtime replacement is authorized locally; RAG redesign, Flutter and
+- Work within the explicitly accepted compatibility, agent-runtime and project-role
+  scope. Git integration/publication requires explicit task authorization. No defined
+  staging or production VPS: remote infrastructure access and deployment are deferred; RAG redesign, Flutter and
   commerce mutations outside separately approved native MCP remain deferred.
 
 ## Specialists and committed guidance
 
-- `.codex/agents/explorer.toml`: `gpt-6.1-sol`, `xhigh`; reviewer: same model,
-  `max`. Roles inherit provider/permissions; `.codex/config.toml` caps concurrency.
-- Both roles read only matching committed skills directly:
+- Use these project roles by exact `agent_type`; task labels do not select profiles.
+  Global `explorer`/`reviewer` remain available under their original names, but are
+  not additional project helper slots. Report an unavailable project role rather
+  than silently substituting a generic role and claiming project-role acceptance.
+
+| Project role | Responsibility | Model / reasoning |
+| --- | --- | --- |
+| `ve_phoenix_researcher` | Phoenix/domain evidence, tenancy, APIs, retrieval and workflows | `gpt-6.1-sol` / `xhigh` |
+| `ve_platform_reviewer` | Independent review of any assigned helper output and main changes | `gpt-6.1-sol` / `max` |
+| `ve_widget_typescript` | Browser TypeScript, async/streaming state, performance, security and cleanup | `gpt-6.1-sol` / `xhigh` |
+| `ve_web_ui_ux` | Visual design/art direction, UX, accessibility and Phoenix presentation | `gpt-6.1-sol` / `xhigh` |
+
+- Profiles live in matching `.codex/agents/<role>.toml` files. All are read-only
+  leaves: no descendants, writes, caches, tests, services or screenshot capture.
+  Main owns decisions, every deliberate write and validation/capture runs, using
+  the user's chosen main reasoning. At most two helpers run concurrently under
+  the unchanged `.codex/config.toml` cap. Provider/permissions/MCPs are inherited;
+  role instructions are not a separate read-only sandbox. Helpers also avoid
+  `store()`/`functions.store` and persistent bookkeeping; temporary calculations
+  stay local to one read-only call.
+- Resolve `git rev-parse --show-toplevel` first. Resolve project documents, source
+  and skill paths against that Git worktree root even from a nested startup cwd;
+  never change shared cwd or hardcode a checkout. Read only matching skills:
   - Phoenix/Ecto/OTP: [.agents/skills/elixir-pro/SKILL.md](.agents/skills/elixir-pro/SKILL.md).
   - API propagation: [.agents/skills/cross-platform-contract-propagation-audit/SKILL.md](.agents/skills/cross-platform-contract-propagation-audit/SKILL.md).
   - Retrieval: [.agents/skills/rag-engineer/SKILL.md](.agents/skills/rag-engineer/SKILL.md).
   - Database: [.agents/skills/postgres-best-practices/SKILL.md](.agents/skills/postgres-best-practices/SKILL.md), then the relevant rule.
+  - Widget TypeScript: [.agents/skills/typescript-expert/SKILL.md](.agents/skills/typescript-expert/SKILL.md); browser security: [.agents/skills/frontend-security-coder/SKILL.md](.agents/skills/frontend-security-coder/SKILL.md).
+  - Visual direction: [.agents/skills/frontend-design/SKILL.md](.agents/skills/frontend-design/SKILL.md); broader UX: [.agents/skills/ui-ux-designer/SKILL.md](.agents/skills/ui-ux-designer/SKILL.md).
+  - Accessibility: [.agents/skills/fixing-accessibility/SKILL.md](.agents/skills/fixing-accessibility/SKILL.md).
 - Runtime/provider/MCP/approval/allowance/checkpoint/trace work also reads the
   project-owned [.agents/skills/agent-runtime-contracts/SKILL.md](.agents/skills/agent-runtime-contracts/SKILL.md).
-- One pinned shared copy per upstream skill; provenance/hashes/licenses are in
+- The researcher selects existing Phoenix/domain guidance; widget and UI specialists
+  select their matching guidance plus crossed Phoenix/contract skills. The reviewer
+  can select from nine upstream skills and the project-owned runtime skill as its
+  assigned concern requires; do not load all ten
+  by default. Read selected SKILL.md files completely and support files only as needed.
+- The reviewer checks original evidence for any delegated work when risk warrants
+  it, including researcher/specialist outputs, future permitted roles and main
+  implementation. Main assigns reviews for consequential/security changes,
+  conflicting findings or uncertain proof; trivial lookups need no review loop.
+  Main verifies findings; the reviewer never orchestrates or self-reviews recursively.
+- UI/UX owns visual quality as well as usability: coherent typography, palette,
+  composition, hierarchy, identity, imagery and purposeful motion. For an authorized
+  refresh it proposes two or three suitable directions/references and tradeoffs;
+  main creates artifacts and implements the agreed direction. Novelty preserves
+  readable familiar controls, brand, performance and accessibility. No aesthetic
+  direction or deferred redesign is authorized by loading a skill.
+- For visual work, main captures real local browser screenshots with safe data.
+  UI/UX and reviewer actually open relevant images through native `view_image` and
+  identify images inspected, visible observations, judgment and gaps. Filenames,
+  summaries and test success do not prove image inspection. Screenshots do not
+  establish keyboard/screen-reader/async behavior or real-human usability. See
+  [operations](docs/operations.md#project-agent-and-visual-review-checks).
+- One pinned shared copy per skill; provenance/hashes/licenses are in
   `.agents/skills/UPSTREAM.json` and adjacent notices. Never rewrite upstream
   bytes, duplicate discovery names, refresh automatically or install globally.
-- Upstream Elixir's optional playbook is absent: use project/source guidance.
+  Upstream examples never authorize installs, tests, cache deletion, dependency/
+  framework/strictness changes, new designs or weakened embedding policy. Subjective
+  design scores are not empirical evidence or release gates.
+- Upstream Elixir and UI/UX optional playbooks are absent: use project/source guidance.
   The Postgres partial-index example resolves to `rules/query-partial-indexes.md`.
 - On-demand discovery is only for a concrete uncovered gap; main owns it.
   Helpers report gaps without installations/cache writes. Missing optional
   guidance uses native tests/source and version-matched official documentation.
-- Verify trusted native root/nested discovery and actual role/local-skill use;
-  config parsing or daemon-wide agent listings alone do not prove activation.
-  Skills never expand task authority or authorize their example dependencies.
+- Verify trusted native root/nested discovery, actual role/model/effort/local-skill
+  use and native image opens. Nested specialist tasks must resolve and read skills
+  from the correct worktree. Config parsing, self-reports or daemon-wide agent
+  listings alone do not prove activation. Skills never expand task authority.
 
 ## Invariants
 
@@ -82,6 +131,8 @@
   use existing Playwright if historical optional QA guidance is unavailable.
 - Docs-only work: proofread, verify local paths/anchors/references, compare protected
   inputs and `git diff --check`. Reuse passing checks while relevant inputs match.
+  Preserve pinned third-party bytes and verify hashes; report documented inherited
+  whitespace separately from first-party checks.
 - Before debugging read [operations](docs/operations.md#debugging). Use bounded,
   redacted evidence and validated debug correlation; no secrets to external tools.
   Prefer available local guidance; current technical research uses primary sources.
@@ -89,8 +140,9 @@
   advancement. Report changes, evidence and genuine limits; no inferred deployment.
 - Keep exactly these six first-party narratives. Git retains deleted history;
   do not recreate archives, redirect stubs, sprint logs or a seventh context file.
-  Schemas/fixtures/diagrams and third-party skills/licenses are protected inputs,
-  excluded from the narrative count. Do not relocate or compact their bytes.
+  Retained schemas/fixtures/diagrams and third-party skills/licenses are protected
+  inputs, excluded from the narrative count. Preserve accepted legacy retirements;
+  do not restore removed assets or relocate/compact retained upstream bytes.
 
 ## Task routes
 

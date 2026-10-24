@@ -7,7 +7,7 @@ description: Use when implementing or reviewing this project's agent runtime, pr
 
 Read [AGENTS](../../../AGENTS.md), the relevant maintained project contract and
 the current authorized sprint before changing behavior. This is project-owned
-guidance for the existing explorer/reviewer roles; it creates no new role or
+guidance for the named project researcher, frontend specialists and reviewer; it creates no new role or
 authority. Main owns writes, tests, services and external actions.
 
 ## Execution and provider boundaries
