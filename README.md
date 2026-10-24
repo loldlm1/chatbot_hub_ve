@@ -81,7 +81,8 @@ checks against unfamiliar resources.
 
 ## Documentation
 
-- [Agent guide](AGENTS.md): invariants, specialist roles and nine committed skills.
+- [Agent guide](AGENTS.md): invariants, four read-only specialist roles and nine
+  committed skills.
 - [Architecture](docs/architecture.md): repository boundaries and current model.
 - [Commerce and security contract](docs/ecommerce-integration-contract.md).
 - [Workflow authority and lifecycle](docs/workflows.md).

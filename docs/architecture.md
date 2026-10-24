@@ -73,7 +73,13 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 ## Implemented state and limits
 
 - Technical rename and chunk/keyword search are implemented. Nine pinned shared
-  skills and two native read-only specialist roles are committed locally.
+  skills support four distinct native read-only roles: Phoenix researcher,
+  platform reviewer, widget TypeScript and web UI/UX with visual art direction.
+  Main owns all writes; at most two helpers run concurrently. Fresh native checks
+  verified root/nested discovery, role settings and committed skill reads; UI/UX
+  and reviewer independently inspected real desktop/phone login captures. See the
+  [agent guide](../AGENTS.md) and
+  [visual review workflow](operations.md#project-agent-and-visual-review-checks).
 - Workflow source compilation, immutable persistence, scoped assignments,
   simulation/evaluation and guarded runtime selection are implemented. Live
   planned chat resolves supported assignments or returns bounded unavailable.
