@@ -2,6 +2,79 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClientTest do
   use ExUnit.Case, async: true
   alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{ChatModel, ReqLLMClient}
 
+  test "the final guard still rejects nonempty provider reasoning-content requests" do
+    {:ok, model} =
+      ChatModel.new(provider: :openai, model: "gpt-6-luna", auth: {:oauth, "PRIVATE"})
+
+    body =
+      Jason.encode!(%{
+        model: "gpt-6-luna",
+        input: [%{role: "user", content: "safe"}],
+        stream: true,
+        store: false,
+        include: ["reasoning.encrypted_content"]
+      })
+
+    request = Finch.build(:post, "https://api.openai.com/v1/responses", [], body)
+
+    assert_raise ArgumentError, "provider request rejected", fn ->
+      ReqLLMClient.guard_request(model, request, [])
+    end
+  end
+
+  test "every selectable native account reasoning effort survives the real Responses renderer" do
+    for effort <- ~w(low medium high xhigh max) do
+      {:ok, model} =
+        ChatModel.new(
+          provider: :openai,
+          model: "gpt-6-luna",
+          auth: {:oauth, "PRIVATE"},
+          reasoning: effort
+        )
+
+      {:ok, descriptor} = ReqLLM.model(ReqLLMClient.descriptor(model))
+
+      granted = [
+        auth_mode: :oauth,
+        access_token: "PRIVATE",
+        reasoning_effort: effort,
+        provider_options: [store: false]
+      ]
+
+      context =
+        ReqLLM.Context.new([
+          %ReqLLM.Message{role: :user, content: [ReqLLM.Message.ContentPart.text("safe")]}
+        ])
+
+      options =
+        model
+        |> ReqLLMClient.options(granted)
+        |> Keyword.put(:on_finch_request, fn request ->
+          try do
+            ReqLLMClient.guard_request(model, request, granted)
+          rescue
+            ArgumentError ->
+              flunk(
+                "Synthetic exact renderer mismatch: #{inspect(Jason.decode!(IO.iodata_to_binary(request.body)))}"
+              )
+          end
+        end)
+
+      assert {:ok, request, _, _} =
+               ReqLLM.Streaming.FinchClient.build_stream_request(
+                 ReqLLM.Providers.OpenAI,
+                 descriptor,
+                 context,
+                 options,
+                 ReqLLM.Finch
+               )
+
+      body = Jason.decode!(request.body)
+      assert body["reasoning"]["effort"] == effort
+      assert :ok = ChatModel.validate_exact(model, request.body, granted)
+    end
+  end
+
   defmodule Catalog do
     use BeamWeaver.Core.Tool
     def name(_), do: "catalog"

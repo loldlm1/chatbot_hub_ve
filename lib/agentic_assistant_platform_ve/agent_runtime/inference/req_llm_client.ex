@@ -122,6 +122,10 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient do
     Keyword.put(opts, :provider_options, openrouter_provider: policy)
   end
 
+  defp provider_options(opts, %{provider: :openai, auth: {:oauth, _}}) do
+    Keyword.update(opts, :provider_options, [include: []], &Keyword.put(&1, :include, []))
+  end
+
   defp provider_options(opts, _), do: opts
 
   @doc false
@@ -232,6 +236,8 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.ReqLLMClient do
   defp normalize_body!(%{auth: {:oauth, _}} = model, body, opts) do
     case Jason.decode(body) do
       {:ok, data} when is_map(data) ->
+        # Opt out of SDK reasoning-content defaults; omit its empty include field.
+        data = if data["include"] == [], do: Map.delete(data, "include"), else: data
         # ReqLLM inserts a model/default output cap. SIWC explicitly rejects it.
         normalized =
           data

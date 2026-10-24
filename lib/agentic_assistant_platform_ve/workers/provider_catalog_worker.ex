@@ -3,7 +3,12 @@ defmodule AgenticAssistantPlatformVe.Workers.ProviderCatalogWorker do
   use Oban.Worker, queue: :llm_validation, max_attempts: 1
   import Ecto.Query
   alias AgenticAssistantPlatformVe.{Repo, Accounts.UserToken}
-  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{Connections, ConnectionProfiles}
+
+  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{
+    Connections,
+    ConnectionProfiles,
+    OAuthHTTP
+  }
 
   def enqueue(%Connections.OwnerSession{} = ref, connection) do
     %{
@@ -19,7 +24,10 @@ defmodule AgenticAssistantPlatformVe.Workers.ProviderCatalogWorker do
   end
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: args}) do
+  def perform(%Oban.Job{} = job), do: perform(job, OAuthHTTP)
+
+  @doc false
+  def perform(%Oban.Job{args: args}, client) do
     scope =
       if args["tenant_id"],
         do: {:tenant, args["tenant_id"]},
@@ -41,9 +49,10 @@ defmodule AgenticAssistantPlatformVe.Workers.ProviderCatalogWorker do
            session_id: session.id,
            digest: session.token
          },
-         {:ok, connection} <- Connections.snapshot(ref, scope, args["connection_id"]),
-         true <- connection.auth_version == args["version"],
-         {:ok, _} <- ConnectionProfiles.discover(ref, scope, connection.id) do
+         {:ok, _} <-
+           ConnectionProfiles.discover(ref, scope, args["connection_id"], client,
+             expected_version: args["version"]
+           ) do
       :ok
     else
       _ -> {:cancel, :provider_discovery_unavailable}

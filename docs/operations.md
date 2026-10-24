@@ -47,8 +47,11 @@ to an unused local port (for example 1455). Its separate listener binds only
 127.0.0.1 and `/auth/callback`; it has no message routes or request-payload logger.
 The owner models panel checks that listener before generating a sign-in URL.
 Select the tenant/organization, connect, refresh status and discover exact account
-models. Unsupported tools/reasoning/context metadata fails closed. Model selection
-and account connection remain pending until a completed inference is verified.
+models. Unsupported tools/reasoning/context metadata fails closed. Discovery
+normalizes native reasoning-effort objects and explicit parallel-tool support;
+unknown capabilities, hidden models and unsupported transport efforts stay unavailable.
+Rediscovery preserves only unchanged exact selections and valid current proofs.
+Model selection and account connection remain pending until completed inference is verified.
 No account has been connected for live proof in this refactor yet; later sprints
 may proceed under the user's explicit amendment while those connections stay
 disabled. A Plus login alone does not establish hosted commercial eligibility.

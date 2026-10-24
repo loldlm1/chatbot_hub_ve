@@ -9,6 +9,7 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
   alias AgenticAssistantPlatformVe.AgentRuntime.Inference.{
     ProviderConnection,
     OAuthAttempt,
+    ModelCatalog,
     OpenAIOAuth
   }
 
@@ -608,20 +609,23 @@ defmodule AgenticAssistantPlatformVe.AgentRuntime.Inference.Connections do
     end
   end
 
-  defp public(connection),
-    do:
-      Map.take(connection, [
-        :id,
-        :tenant_id,
-        :organization_id,
-        :provider,
-        :auth_mode,
-        :status,
-        :selections,
-        :proofs,
-        :expires_at,
-        :updated_at
-      ])
+  defp public(connection) do
+    connection
+    |> Map.take([
+      :id,
+      :tenant_id,
+      :organization_id,
+      :provider,
+      :auth_mode,
+      :auth_version,
+      :status,
+      :selections,
+      :proofs,
+      :expires_at,
+      :updated_at
+    ])
+    |> Map.put(:catalog, %{"models" => ModelCatalog.visible(connection.catalog["models"] || [])})
+  end
 
   defp hash(value), do: :crypto.hash(:sha256, value)
   defp now, do: DateTime.utc_now(:second)
