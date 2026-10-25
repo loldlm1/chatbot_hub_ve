@@ -79,10 +79,12 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 ## Implemented state and limits
 
 - Technical rename and chunk/keyword search are implemented. Four named native
-  read-only project roles select nine pinned upstream skill bundles plus the
-  project-owned runtime-contract skill. Main owns all deliberate writes; at most
-  two helpers run concurrently. Actual native role/model/effort/local-skill and
-  image-open evidence is required; parsed configuration alone proves neither.
+  project roles select seven pinned upstream skill bundles plus the project-owned
+  runtime-contract skill. Frontend may edit exact assigned authorized UI; planning
+  and three advisors remain read-only. Main owns decisions/config/engine/browser/
+  state/release and final acceptance; at most two helpers run concurrently. Actual
+  native role/model/effort/local-skill and image-open evidence is required; parsed
+  configuration alone proves neither.
   See the [agent guide](../AGENTS.md) and
   [visual review workflow](operations.md#project-agent-and-visual-review-checks).
 - The storefront cutover uses one immutable BeamWeaver profile, fenced native

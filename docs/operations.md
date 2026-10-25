@@ -171,11 +171,12 @@ regressions cover native widget persistence and both public search aliases.
 
 Project roles and skill routing live in [AGENTS.md](../AGENTS.md#specialists-and-committed-guidance).
 Use `ve_phoenix_researcher` for domain evidence, `ve_widget_typescript` for widget
-runtime concerns, `ve_web_ui_ux` for visual direction/UX, and
+runtime concerns, `ve_web_frontend` for design/UX and assigned UI implementation, and
 `ve_platform_reviewer` for independent review of any assigned helper output and
-the main implementation. Main owns all writes and runs at most two read-only
-helpers concurrently. Global generic roles remain separate; task labels alone
-do not select the profile.
+the main implementation. Main owns decisions/config/engine/browser/state/release
+and accepts the frontend handback. Planning and three advisors remain read-only;
+at most two helpers run concurrently. Global generic roles remain separate;
+task labels alone do not select the profile.
 
 After profile changes, use a fresh native client/thread and verify discovery from
 both the Git root and a nested directory such as `assets/`. Each profile resolves
@@ -188,20 +189,21 @@ generic-role substitution. Provider and permissions remain inherited.
 
 For an authorized visual change:
 
-1. UI/UX proposes coherent directions/references and explains the human task,
+1. Frontend proposes coherent directions/references and explains the human task,
    typography, palette, hierarchy, composition and motion tradeoffs. Main resolves
-   required design choices and creates mockups/code; technical correctness and
-   aesthetic quality both matter.
+   required design choices and assigns exact UI source/assets/tests. Frontend
+   implements within that scope and returns its diff/checks; main reviews and
+   accepts the handback. Technical correctness and aesthetic quality both matter.
 2. Main runs the applicable native checks, then captures the real local UI using
    existing Playwright and safe fixture data. Select relevant desktop/tablet/phone
    and loading/empty/error states; compare before/after when available. Save images
    outside Git in private task storage. Playwright's normal failure-only screenshots
    do not supply deliberate successful captures; confirm page/assets are ready.
-3. UI/UX and reviewer independently open relevant files with native `view_image`,
+3. Frontend and reviewer independently open relevant files with native `view_image`,
    naming each image actually inspected and its viewport/state. Findings cite
    visible observations and distinguish aesthetic judgment from observed usability.
    Image filenames, summaries and passing tests do not prove image inspection.
-4. Main reconciles findings, makes changes and reruns invalidated checks/captures.
+4. Main reconciles findings, assigns corrections and reruns invalidated checks/captures.
    Add keyboard/focus, semantic/accessibility and interaction evidence as needed;
    screenshots cannot establish those behaviors or real-human comprehension.
 
@@ -433,3 +435,29 @@ while the actual settings change also requires `write_settings`; disclose both
 in native consent. `write_stock` is an additional OAuth capability, not an alias
 for settings. Phoenix still exposes only the qualified label write. Unsupported
 client scopes fail closed; never widen a staff role to make consent succeed.
+
+## Project frontend contract
+
+- Select `ve_web_frontend` for substantial project UI consultation and assigned implementation.
+  It adapts the personal `frontend` contract (gpt-6.1-sol/xhigh) with local context.
+  Baseline SHA-256: `f6d938d66a473ea20c9b8b8e48a9c0fa632a63b761a839128a659c6b347cd40d`.
+  Local profiles are standalone; compare this baseline deliberately after global
+  upgrades. There is no automatic inheritance or synchronization of instructions.
+- Discover installed `codex-agentic-stack:impeccable` as the primary design workflow;
+  keep its shared engine managed by main. No plugin cache paths, copied engines,
+  additional design agents or new global installation belong in this repository.
+- Planning consultation is read-only. During authorized work main may assign exact
+  UI source/assets/tests; main retains engine/browser/config/dependency/Planner/cache/
+  release work and final acceptance after full diff/handback and selected checks.
+  Research, TypeScript and reviewer roles remain read-only; two helpers total,
+  no descendants. Small UI work may stay with main. TypeScript alone does not
+  select the frontend; use the technical advisor for concrete async/type/security risks.
+- Installation proof uses fresh native root/nested discovery, the exact local role,
+  loaded configured model/effort, actual guidance reads, one disposable unimported
+  UI edit and main-owned engine context. Metadata is not per-turn model telemetry;
+  this smoke does not certify product UI, visual quality or accessibility.
+
+- Setup verified 2026-10-25: trusted root/assets discovery, exact local frontend
+  with loaded gpt-6.1-sol/xhigh, completed guidance reads and same-child disposable
+  HEEx edit passed. Main accepted and removed the fixture. Shared engine context
+  resolved this root; it did not automatically identify the Phoenix visual surface.

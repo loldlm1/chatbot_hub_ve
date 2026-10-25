@@ -8,7 +8,9 @@ description: Use when implementing or reviewing this project's agent runtime, pr
 Read [AGENTS](../../../AGENTS.md), the relevant maintained project contract and
 the current authorized sprint before changing behavior. This is project-owned
 guidance for the named project researcher, frontend specialists and reviewer; it creates no new role or
-authority. Main owns writes, tests, services and external actions.
+authority. Main owns runtime/backend writes, services, external actions and checks
+outside assigned UI scope. During authorized execution only the project frontend
+may edit exact UI source/assets/tests assigned by main; planning stays read-only.
 
 ## Execution and provider boundaries
 

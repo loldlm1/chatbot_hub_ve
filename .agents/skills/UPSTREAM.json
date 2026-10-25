@@ -110,27 +110,6 @@
       }
     },
     {
-      "name": "frontend-design",
-      "source_directory": "skills/frontend-design",
-      "local_directory": ".agents/skills/frontend-design",
-      "license": "Apache-2.0 (bundled; AAS modifications retained)",
-      "modified": false,
-      "sha256": {
-        "LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
-        "SKILL.md": "d47f58a1f18f5c7c678d249a4e5b7a6a4083dc48f14ca90f03c1a484c53e0470"
-      }
-    },
-    {
-      "name": "ui-ux-designer",
-      "source_directory": "skills/ui-ux-designer",
-      "local_directory": ".agents/skills/ui-ux-designer",
-      "license": "CC-BY-4.0",
-      "modified": false,
-      "sha256": {
-        "SKILL.md": "d3c97a6c052ef48193e883411e3f39745e3ef8a108d7ef7e8c9d2c0c012d557f"
-      }
-    },
-    {
       "name": "fixing-accessibility",
       "source_directory": "skills/fixing-accessibility",
       "local_directory": ".agents/skills/fixing-accessibility",
@@ -156,11 +135,6 @@
       "skill": "postgres-best-practices",
       "reference": "packages/postgres-best-practices-build",
       "status": "external contributor rebuild tool, not required to read shipped rules"
-    },
-    {
-      "skill": "ui-ux-designer",
-      "reference": "resources/implementation-playbook.md",
-      "status": "absent in pinned upstream; optional detailed examples; use project/source/native guidance"
     }
   ],
   "specific_license_sources": {
@@ -168,7 +142,6 @@
     "Apache-2.0.txt": "https://www.apache.org/licenses/LICENSE-2.0.txt",
     "CC-BY-4.0.txt": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
     "rag-engineer-declaration": "https://github.com/vibeforge1111/vibeship-spawner-skills/blob/70b2e1062fc6a38fce854226c27097a87732cb5f/README.md#L303-L305",
-    "ibelick-ui-skills-MIT.txt": "https://raw.githubusercontent.com/ibelick/ui-skills/b4c5945e89bc3a5253bdf763aad688e6744cfd56/LICENSE",
-    "frontend-design-LICENSE.txt": "https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/4b57740b1048475aeb21d9adfc9ecea0affa97b7/skills/frontend-design/LICENSE.txt"
+    "ibelick-ui-skills-MIT.txt": "https://raw.githubusercontent.com/ibelick/ui-skills/b4c5945e89bc3a5253bdf763aad688e6744cfd56/LICENSE"
   }
 }

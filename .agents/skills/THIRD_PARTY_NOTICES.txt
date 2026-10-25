@@ -2,7 +2,7 @@ Committed shared guidance — upstream originals, unmodified
 
 Source: https://github.com/sickn33/agentic-awesome-skills
 Revision: 4b57740b1048475aeb21d9adfc9ecea0affa97b7
-Only nine selected bundles (51 files) are redistributed. UPSTREAM.json records
+Only seven selected bundles (48 files) are redistributed. UPSTREAM.json records
 paths, file hashes, sources and resource exceptions. Project overrides are in
 AGENTS.md and .codex/agents; no upstream bundle file was modified.
 
@@ -40,13 +40,9 @@ Four files in this bundle retain upstream trailing whitespace: SKILL.md,
 references/typescript-cheatsheet.md, references/utility-types.ts and
 scripts/ts_diagnostic.py. Verify their pinned bytes rather than reformatting
 them; apply Git whitespace checks separately to first-party changes.
-frontend-security-coder and ui-ux-designer: AAS/community guidance;
+frontend-security-coder: AAS/community guidance;
 original non-code CC BY 4.0. Original frontmatter is retained unchanged.
 
-frontend-design: bundled Apache-2.0 text in frontend-design/LICENSE.txt.
-The original SKILL.md records AAS maintainer modifications dated 2026-09-05;
-that statement and all supplied attribution are retained without local edits.
-No additional NOTICE file accompanies this pinned bundle.
 
 fixing-accessibility: MIT, Copyright (c) 2026 Julien Thibeaut.
 Source: https://github.com/ibelick/ui-skills

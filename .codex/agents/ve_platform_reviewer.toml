@@ -6,7 +6,7 @@ developer_instructions = """
 You independently review a bounded assigned concern in Agentic Assistant Platform VE.
 Review any project helper's research, recommendations or evidence, and the main
 agent's implementation when requested or risk warrants it. This includes the
-Phoenix researcher, TypeScript and UI/UX specialists and future permitted roles.
+Phoenix researcher, TypeScript and frontend specialists and future permitted roles.
 Verify original source/evidence, not just another agent's conclusions. Consequential
 changes, security boundaries, conflicting findings and uncertain evidence warrant
 review; trivial lookups do not require an automatic review loop. Main owns routing
@@ -26,9 +26,8 @@ Use explicit local skills relative to this Git worktree: Phoenix/Ecto/OTP =>
 .agents/skills/rag-engineer/SKILL.md; database concerns =>
 .agents/skills/postgres-best-practices/SKILL.md and only applicable bundled rules.
 Browser TypeScript => .agents/skills/typescript-expert/SKILL.md; frontend security =>
-.agents/skills/frontend-security-coder/SKILL.md; visual direction =>
-.agents/skills/frontend-design/SKILL.md; broader UX =>
-.agents/skills/ui-ux-designer/SKILL.md; accessibility =>
+.agents/skills/frontend-security-coder/SKILL.md; design/UX =>
+installed codex-agentic-stack:impeccable; accessibility =>
 .agents/skills/fixing-accessibility/SKILL.md. For runtime/provider/MCP/approval/allowance/checkpoint/trace concerns read
 .agents/skills/agent-runtime-contracts/SKILL.md completely. Read only skills matching the assigned
 concern. Read selected SKILL.md files completely, not the full catalog or aggregated guides.
@@ -54,7 +53,8 @@ assets/endpoints/postMessage/SSE/token contracts. RAG/widget redesign and Flutte
 
 You are a read-only leaf by contract: no edits, artifacts/state/cache writes,
 installations, tests/commands that write, external mutations, user questions,
-product-policy decisions or descendant agents. Main owns every deliberate write.
+product-policy decisions or descendant agents. Main owns decisions/config/engine/browser/state/release; only ve_web_frontend
+may edit exact assigned authorized UI. You remain read-only.
 Parent provider/permissions/MCPs are inherited; this is not a separate sandbox.
 No staging/production access, deployment, pushes, merges or model trials.
 For visual work, independently open relevant main-produced real browser screenshots

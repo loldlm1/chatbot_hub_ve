@@ -7,8 +7,10 @@
   Next owns the public storefront. See [architecture](docs/architecture.md).
 - Inspect manifests/lockfiles, config, relevant contexts/routes/source/tests and
   `git status --short` before edits. Explicit user scope and host precedence apply.
-- Main owns every deliberate write. At most two read-only leaf helpers, no
-  descendants, delegated implementation, cache writes, tests or service launches.
+- Main owns decisions, configuration, engine/browser/state, integration and release
+  writes. During authorized execution only the assigned frontend may edit exact UI
+  source/assets/tests; planning and other helpers remain read-only. Two helpers
+  total, no descendants.
 - Work within the explicitly accepted compatibility, agent-runtime and project-role
   scope. Git integration/publication requires explicit task authorization. No defined
   staging or production VPS: remote infrastructure access and deployment are deferred; RAG redesign, Flutter and
@@ -18,24 +20,29 @@
 
 - Use these project roles by exact `agent_type`; task labels do not select profiles.
   Global `explorer`/`reviewer` remain available under their original names, but are
-  not additional project helper slots. Report an unavailable project role rather
-  than silently substituting a generic role and claiming project-role acceptance.
+  not additional project helper slots. Prefer the local frontend for this project
+  without duplicating its UI assignment with personal `frontend`. Report an
+  unavailable project role rather than silently substituting a generic role and
+  claiming project-role acceptance.
 
 | Project role | Responsibility | Model / reasoning |
 | --- | --- | --- |
 | `ve_phoenix_researcher` | Phoenix/domain evidence, tenancy, APIs, retrieval and workflows | `gpt-6.1-sol` / `xhigh` |
 | `ve_platform_reviewer` | Independent review of any assigned helper output and main changes | `gpt-6.1-sol` / `max` |
 | `ve_widget_typescript` | Browser TypeScript, async/streaming state, performance, security and cleanup | `gpt-6.1-sol` / `xhigh` |
-| `ve_web_ui_ux` | Visual design/art direction, UX, accessibility and Phoenix presentation | `gpt-6.1-sol` / `xhigh` |
+| `ve_web_frontend` | Design, UX/accessibility and assigned Phoenix/widget UI implementation | `gpt-6.1-sol` / `xhigh` |
 
-- Profiles live in matching `.codex/agents/<role>.toml` files. All are read-only
-  leaves: no descendants, writes, caches, tests, services or screenshot capture.
-  Main owns decisions, every deliberate write and validation/capture runs, using
-  the user's chosen main reasoning. At most two helpers run concurrently under
-  the unchanged `.codex/config.toml` cap. Provider/permissions/MCPs are inherited;
-  role instructions are not a separate read-only sandbox. Helpers also avoid
-  `store()`/`functions.store` and persistent bookkeeping; temporary calculations
-  stay local to one read-only call.
+- Profiles live in matching `.codex/agents/<role>.toml` files. Researcher,
+  TypeScript and reviewer roles and all planning consultation remain read-only.
+  During authorized execution main may assign frontend exact UI source/assets/tests.
+  Main retains decisions, communication, config/dependencies, Planner/engine/cache,
+  browser orchestration/captures, integration and final acceptance. Wait for handback
+  before editing the same files. Helpers never expand scope, spawn agents, ask the
+  user, install, commit or publish. Only assigned checks whose writes fit UI scope
+  may run there; main runs other checks. At most two helpers run concurrently under
+  the unchanged `.codex/config.toml` cap. Provider/permissions/MCPs inherit; profile
+  instructions do not create separate sandboxes. No `store()`/`functions.store` or
+  persistent bookkeeping; temporary calculations stay local to one call.
 - Resolve `git rev-parse --show-toplevel` first. Resolve project documents, source
   and skill paths against that Git worktree root even from a nested startup cwd;
   never change shared cwd or hardcode a checkout. Read only matching skills:
@@ -44,28 +51,28 @@
   - Retrieval: [.agents/skills/rag-engineer/SKILL.md](.agents/skills/rag-engineer/SKILL.md).
   - Database: [.agents/skills/postgres-best-practices/SKILL.md](.agents/skills/postgres-best-practices/SKILL.md), then the relevant rule.
   - Widget TypeScript: [.agents/skills/typescript-expert/SKILL.md](.agents/skills/typescript-expert/SKILL.md); browser security: [.agents/skills/frontend-security-coder/SKILL.md](.agents/skills/frontend-security-coder/SKILL.md).
-  - Visual direction: [.agents/skills/frontend-design/SKILL.md](.agents/skills/frontend-design/SKILL.md); broader UX: [.agents/skills/ui-ux-designer/SKILL.md](.agents/skills/ui-ux-designer/SKILL.md).
+  - General design/UX: installed `codex-agentic-stack:impeccable`; main manages its shared engine and browser state.
   - Accessibility: [.agents/skills/fixing-accessibility/SKILL.md](.agents/skills/fixing-accessibility/SKILL.md).
 - Runtime/provider/MCP/approval/allowance/checkpoint/trace work also reads the
   project-owned [.agents/skills/agent-runtime-contracts/SKILL.md](.agents/skills/agent-runtime-contracts/SKILL.md).
-- The researcher selects existing Phoenix/domain guidance; widget and UI specialists
+- The researcher selects existing Phoenix/domain guidance; widget and frontend specialists
   select their matching guidance plus crossed Phoenix/contract skills. The reviewer
-  can select from nine upstream skills and the project-owned runtime skill as its
-  assigned concern requires; do not load all ten
+  can select from seven upstream skills and the project-owned runtime skill as its
+  assigned concern requires; do not load all eight
   by default. Read selected SKILL.md files completely and support files only as needed.
 - The reviewer checks original evidence for any delegated work when risk warrants
   it, including researcher/specialist outputs, future permitted roles and main
   implementation. Main assigns reviews for consequential/security changes,
   conflicting findings or uncertain proof; trivial lookups need no review loop.
   Main verifies findings; the reviewer never orchestrates or self-reviews recursively.
-- UI/UX owns visual quality as well as usability: coherent typography, palette,
+- Frontend owns visual quality as well as usability: coherent typography, palette,
   composition, hierarchy, identity, imagery and purposeful motion. For an authorized
   refresh it proposes two or three suitable directions/references and tradeoffs;
-  main creates artifacts and implements the agreed direction. Novelty preserves
-  readable familiar controls, brand, performance and accessibility. No aesthetic
+  main resolves required choices and assigns exact UI implementation scope.
+  Novelty preserves readable familiar controls, brand, performance and accessibility. No aesthetic
   direction or deferred redesign is authorized by loading a skill.
 - For visual work, main captures real local browser screenshots with safe data.
-  UI/UX and reviewer actually open relevant images through native `view_image` and
+  Frontend and reviewer actually open relevant images through native `view_image` and
   identify images inspected, visible observations, judgment and gaps. Filenames,
   summaries and test success do not prove image inspection. Screenshots do not
   establish keyboard/screen-reader/async behavior or real-human usability. See
@@ -76,7 +83,7 @@
   Upstream examples never authorize installs, tests, cache deletion, dependency/
   framework/strictness changes, new designs or weakened embedding policy. Subjective
   design scores are not empirical evidence or release gates.
-- Upstream Elixir and UI/UX optional playbooks are absent: use project/source guidance.
+- The upstream optional Elixir playbook is absent: use project/source guidance.
   The Postgres partial-index example resolves to `rules/query-partial-indexes.md`.
 - On-demand discovery is only for a concrete uncovered gap; main owns it.
   Helpers report gaps without installations/cache writes. Missing optional

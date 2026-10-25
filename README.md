@@ -96,7 +96,7 @@ checks against unfamiliar resources.
 
 ## Documentation
 
-- [Agent guide](AGENTS.md): invariants, four named specialist roles, nine pinned upstream skills and project-owned runtime guidance.
+- [Agent guide](AGENTS.md): invariants, a scoped frontend and three read-only roles, seven pinned upstream skills and project-owned runtime guidance.
 - [Architecture](docs/architecture.md): repository boundaries and current model.
 - [Commerce and security contract](docs/ecommerce-integration-contract.md).
 - [Agent execution and lifecycle](docs/workflows.md).
