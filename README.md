@@ -10,7 +10,7 @@ application is `agentic_assistant_platform_ve`; modules use
 
 ## Local setup
 
-Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.18.4/OTP 28.5,
+Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP 28.5.0.8,
 Node/npm for assets, and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`.
 Rails and the Next storefront are independent repositories/toolchains.
 

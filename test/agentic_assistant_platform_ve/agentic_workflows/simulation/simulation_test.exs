@@ -77,8 +77,11 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.SimulationTest do
                &(&1["tool_authorization_status"] == "authorized")
              )
 
-      assert inspect(result) =~ "search_catalog"
-      refute inspect(result) =~ "simulation_catalog_lookup"
+      assert Enum.any?(result.tool_authorization, &("search_catalog" in (&1["tool_names"] || [])))
+
+      refute inspect(result, limit: :infinity, printable_limit: :infinity) =~
+               "simulation_catalog_lookup"
+
       assert ArtifactSafety.safe?(result)
     end
 

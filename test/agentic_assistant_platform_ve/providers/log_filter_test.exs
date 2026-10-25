@@ -1,0 +1,61 @@
+defmodule AgenticAssistantPlatformVe.Providers.LogFilterTest do
+  use ExUnit.Case, async: true
+
+  alias AgenticAssistantPlatformVe.Providers.LogFilter
+
+  test "library diagnostics discard structured messages and untrusted metadata" do
+    for module <- [ReqLLM.Streaming.Failure, BeamWeaver.Core.ChatModel] do
+      event = %{
+        level: :warning,
+        msg: {:report, %{body: "private-body", headers: [authorization: "private-key"]}},
+        meta: %{mfa: {module, :invoke, 3}, nested: %{token: "private-token"}, time: 123}
+      }
+
+      filtered = LogFilter.filter(event, nil)
+      assert filtered.msg == {:string, "Provider library diagnostic; payload omitted"}
+      assert filtered.meta == %{mfa: {module, :invoke, 3}, time: 123}
+      refute inspect(filtered) =~ "private-"
+    end
+  end
+
+  test "unrelated application diagnostics retain their content" do
+    event = %{
+      level: :info,
+      msg: {:string, "catalog sync finished"},
+      meta: %{mfa: {__MODULE__, :test, 0}}
+    }
+
+    assert LogFilter.filter(event, nil) == :ignore
+  end
+
+  test "OTP termination reports identify provider state and callback stack frames" do
+    for report <- [
+          %{
+            label: {:gen_server, :terminate},
+            state: %ReqLLM.StreamServer{canonical_json: %{prompt: "private-prompt"}}
+          },
+          [
+            error_info: {:error, :badarg, [{ReqLLM.StreamServer, :handle_call, 3, []}]},
+            message: "private-event"
+          ]
+        ] do
+      event = %{
+        level: :error,
+        msg: {:report, report},
+        meta: %{mfa: {:gen_server, :error_info, 7}, sensitive: "private-key"}
+      }
+
+      filtered = LogFilter.filter(event, nil)
+      assert filtered.msg == {:string, "Provider library diagnostic; payload omitted"}
+      refute inspect(filtered) =~ "private-"
+    end
+
+    unrelated = %{
+      level: :error,
+      msg: {:report, %{state: %{context: :catalog}, reason: :badarg}},
+      meta: %{}
+    }
+
+    assert LogFilter.filter(unrelated, nil) == :ignore
+  end
+end

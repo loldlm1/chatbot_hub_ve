@@ -17,9 +17,13 @@ mix quality.agent
 module-size gate and tests. It may change `mix.lock`; review exact lock deltas.
 `mix quality.agent`: dependency audit, Sobelow, Credo, size, Dialyzer and Doctor in
 fail mode. Do not reduce thresholds or waive failures. Exact Dialyzer annotations
-in `.dialyzer_ignore.exs` cover source-located Elixir1.18/OTP28 MapSet findings;
+in `.dialyzer_ignore.exs` cover seven source-located Elixir1.19/OTP28 Ecto/MapSet opacity findings;
 `list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
 changes rather than broadening suppression.
+
+Native and Docker builder versions are Elixir 1.19.6/OTP 28.5.0.8. The builder
+and runner retain Debian bookworm (`bookworm-20261020-slim`). The matching image
+with OTP 28.5 was unavailable; the published patch release is pinned consistently.
 
 `mix setup` creates/migrates the selected dev DB, seeds model catalog and builds
 assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
@@ -30,6 +34,47 @@ Development `PGDATABASE` does not select test DB. Supply PG credentials privatel
 Compile/build required test assets once when missing (`MIX_ENV=test mix assets.build`).
 Assets use npm-managed Tailwind and esbuild aliases. Do not disable optimization
 or add alternate widget bundles as a runtime workaround.
+
+## Provider transport boundary
+
+`Providers.Model` implements BeamWeaver 1.0.0's native ChatModel contract through
+ReqLLM 1.29.0. This seam is not yet adopted by the active assistant runtime.
+Models contain tenant/connection references; a trusted per-call resolver supplies
+credentials after ownership checks. ReqLLM dotenv loading is disabled. Invocation
+and streaming explicitly disable library retries and use a finite total timeout.
+Application admission, fallback, durable accounting and the tool loop belong above
+this transport and must be verified before adoption.
+
+OpenAI API-key calls explicitly select the Chat Completions wire protocol; Codex
+OAuth uses Responses. `vendor/req_llm` is an explicitly approved local runtime
+projection of Hex 1.29.0, with upstream license, package checksums and per-file
+hashes in `vendor/req_llm.provenance.json`. Its privacy patches remove raw exception
+terms and untrusted usage/detail fields before telemetry emission; known numeric
+counts and HTTP status remain. It also reuses the resolved Codex model during
+encoding and contains malformed decoder failures. `mix deps.get` selects this
+source in local builds and Docker; no mutation of installed package caches is
+required. Replace the patches with a verified official release when available.
+Logger filtering complements these source patches and does not sanitize telemetry.
+
+OAuth calls supply `auth_mode: :oauth`, an access token and account identity
+directly. This bypasses ReqLLM's file-managed OAuth refresh. Stock file refresh
+persists plaintext JSON and is unsuitable for application credentials. The
+released `ReqLLM.Providers.OpenAICodex.refresh_oauth_credentials/2` callback can
+refresh supplied credentials without writing a file; encrypted persistence,
+concurrency control and explicit refresh retry accounting must wrap it. Preserve
+the original credential source until encrypted import or authorized reconnect,
+decryption and real refresh have been verified. Never copy personal CLI auth into
+a second refresh authority or into disposable task artifacts.
+
+Raw provider-library diagnostics are replaced before Logger handlers receive
+them. Raw BeamWeaver tracing is rejected by the model facade; the future agent
+entrypoint must also reject tracing configuration and inherited context before
+its middleware can capture messages. A Noop exporter still activates raw capture.
+OAuth's Codex adapter strips output-token limits: callers must bound stream size,
+deadlines and persistence, including summary calls, and measure live behavior.
+Provider quota/reset support remains unverified; report unknown/unavailable until
+a supported route is demonstrated. Offline fixtures do not prove live OAuth,
+refresh, provider spending or inference quality.
 
 ## Project agent and visual review checks
 

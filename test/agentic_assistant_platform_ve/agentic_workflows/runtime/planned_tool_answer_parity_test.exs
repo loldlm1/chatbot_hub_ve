@@ -121,9 +121,13 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     assert result.terminal_node_id == "respond"
 
     metadata = Trace.metadata(result.trace)
-    assert inspect(metadata) =~ "tool_authorization_status"
-    assert inspect(metadata) =~ "search_catalog"
-    refute inspect(metadata) =~ "camisa"
+
+    assert Enum.any?(metadata["events"], fn event ->
+             event["tool_authorization_status"] == "authorized" and
+               "search_catalog" in (event["tool_names"] || [])
+           end)
+
+    refute inspect(metadata, limit: :infinity, printable_limit: :infinity) =~ "camisa"
   end
 
   test "unauthorized tool calls fail before execute-tools success", %{workflow: workflow} do
@@ -147,8 +151,8 @@ defmodule AgenticAssistantPlatformVe.AgenticWorkflows.Runtime.PlannedToolAnswerP
     refute "edge.tools.execute" in selected_edge_ids(result.trace)
 
     metadata = Trace.metadata(result.trace)
-    assert inspect(metadata) =~ "unknown_tool"
-    refute inspect(metadata) =~ "private"
+    assert Enum.any?(metadata["events"], &(&1["blocked_reason"] == "unknown_tool"))
+    refute inspect(metadata, limit: :infinity, printable_limit: :infinity) =~ "private"
   end
 
   test "capability gap routes through final answer", %{workflow: workflow} do

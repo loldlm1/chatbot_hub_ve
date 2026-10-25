@@ -7,6 +7,8 @@ defmodule AgenticAssistantPlatformVe.Application do
 
   @impl true
   def start(_type, _args) do
+    :ok = AgenticAssistantPlatformVe.Providers.LogFilter.install()
+
     children =
       [
         AgenticAssistantPlatformVeWeb.Telemetry,

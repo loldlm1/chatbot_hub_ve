@@ -72,6 +72,10 @@ navigation-only; native detail resolves variants and retains commerce behavior.
 
 ## Implemented state and limits
 
+- BeamWeaver 1.0.0 and ReqLLM 1.29.0 have a separate transport bridge under
+  `Providers`. It resolves tenant connection references per call and does not
+  replace the active inference path yet. BeamWeaver owns iteration/tool execution;
+  ReqLLM supplies HTTP transport. See the [transport boundary](operations.md#provider-transport-boundary).
 - Technical rename and chunk/keyword search are implemented. Nine pinned shared
   skills support four distinct native read-only roles: Phoenix researcher,
   platform reviewer, widget TypeScript and web UI/UX with visual art direction.

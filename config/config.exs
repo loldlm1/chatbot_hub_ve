@@ -7,6 +7,9 @@
 # General application configuration
 import Config
 
+# Provider credentials are resolved explicitly for each tenant connection.
+config :req_llm, load_dotenv: false, redact_context: true
+
 config :agentic_assistant_platform_ve,
   ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]

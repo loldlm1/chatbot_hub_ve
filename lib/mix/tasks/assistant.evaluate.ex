@@ -337,7 +337,7 @@ defmodule Mix.Tasks.Assistant.Evaluate do
        when is_list(routes) do
     result
     |> route_diagnostic_lines()
-    |> Enum.each(&Mix.shell().info/1)
+    |> Enum.each(fn line -> Mix.shell().info(line) end)
   end
 
   defp print_route_diagnostics(_result), do: :ok
