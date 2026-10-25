@@ -333,7 +333,12 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.HttpClientTest do
       spawn(fn ->
         case :gen_tcp.accept(listen_socket) do
           {:ok, socket} ->
-            Process.sleep(500)
+            # Keep the peer silent until teardown. A timed close races the
+            # client's receive timeout when the suite delays either process.
+            receive do
+              :close -> :ok
+            end
+
             :gen_tcp.close(socket)
 
           {:error, _reason} ->

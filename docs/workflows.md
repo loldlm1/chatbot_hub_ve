@@ -1,6 +1,21 @@
 # Workflow authority and lifecycle
 
-## Current execution boundary
+## Current headless boundary
+
+The old admin/widget HTTP surfaces are retired. New chat HTTP endpoints are not
+exposed yet, and no legacy/fake inference replacement is routed. The original
+workflow, Assistant, memory and LLM domains remain temporarily for retained
+offline fixtures/evaluation until their coherent Sprint 4 retirement. Their
+inference/memory queues are paused and the memory pruning cron is disconnected
+from the owned QA target. New bootstrap performs no workflow/model seed.
+
+The following sections document that retained legacy source contract, not a new
+runtime adoption or the target engine. Protected schema/example/diagram bytes
+remain compiler fixtures for now; they do not authorize execution in the new
+assistant. Native same-conversation summary and durable chat acceptance will be
+documented with their implemented engine/transport sprints.
+
+## Retained legacy execution boundary
 
 Live planned chat resolves through `LiveAssignmentResolver` and
 `AssignmentBackedPlannedWorkflow`: execute a supported compiled assignment or
@@ -155,7 +170,7 @@ history; it does not replay customer turns or reactivate a retired engine.
 Bootstrap is explicit and idempotent, creates a new version only when canonical
 inputs change, and is not an application-startup side effect. Validate parity and
 fail closed before provider work. Do not run mutating operator tasks merely to
-inspect current state; see [operations](operations.md#workflow-operations).
+inspect current state; see [operations](operations.md#retained-legacy-workflow-operations).
 
 Phase 69's historical default flip/attempt/observation/rollback acceptance remained
 unfinished. Phase 70 subsequently recorded assignment extraction/static retirement

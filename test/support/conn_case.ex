@@ -27,7 +27,6 @@ defmodule AgenticAssistantPlatformVeWeb.ConnCase do
       # Import conveniences for testing with connections
       import Plug.Conn
       import Phoenix.ConnTest
-      import Phoenix.LiveViewTest
       import AgenticAssistantPlatformVe.DataCase
       import AgenticAssistantPlatformVeWeb.ConnCase
       import AgenticAssistantPlatformVe.AccountsFixtures
@@ -43,13 +42,5 @@ defmodule AgenticAssistantPlatformVeWeb.ConnCase do
   setup tags do
     AgenticAssistantPlatformVe.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
-  end
-
-  def log_in_operator(conn, operator) do
-    token = AgenticAssistantPlatformVe.Accounts.generate_user_session_token(operator)
-
-    conn
-    |> Phoenix.ConnTest.init_test_session(%{})
-    |> Plug.Conn.put_session(:operator_token, token)
   end
 end

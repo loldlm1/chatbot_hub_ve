@@ -25,12 +25,12 @@ config :agentic_assistant_platform_ve, Oban,
   repo: AgenticAssistantPlatformVe.Repo,
   queues: [
     default: 10,
-    agent_memory: 2,
-    chat: 10,
+    agent_memory: [limit: 2, paused: true],
+    chat: [limit: 10, paused: true],
     catalog: 5,
     embeddings: 2,
-    llm_validation: 2,
-    summaries: 2,
+    llm_validation: [limit: 2, paused: true],
+    summaries: [limit: 2, paused: true],
     usage: 5
   ],
   plugins: [
@@ -42,8 +42,6 @@ config :agentic_assistant_platform_ve, Oban,
        {"40 2 * * *", AgenticAssistantPlatformVe.Usage.Workers.PruneWorker, queue: :usage},
        {"50 2 * * *", AgenticAssistantPlatformVe.RAG.Workers.PruneTracesWorker, queue: :usage},
        {"0 3 * * *", AgenticAssistantPlatformVe.Integrations.Workers.PruneEventsWorker,
-        queue: :usage},
-       {"10 3 * * *", AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorker,
         queue: :usage}
      ]}
   ]
@@ -240,55 +238,8 @@ config :agentic_assistant_platform_ve,
 config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
-  render_errors: [
-    formats: [
-      html: AgenticAssistantPlatformVeWeb.ErrorHTML,
-      json: AgenticAssistantPlatformVeWeb.ErrorJSON
-    ],
-    layout: false
-  ],
-  pubsub_server: AgenticAssistantPlatformVe.PubSub,
-  live_view: [signing_salt: "tQw0DmIf"]
-
-# Configure the mailer
-#
-# By default it uses the "Local" adapter which stores the emails
-# locally. You can see the emails in your browser, at "/dev/mailbox".
-#
-# For production it's recommended to configure a different adapter
-# at the `config/runtime.exs`.
-config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Mailer,
-  adapter: Swoosh.Adapters.Local
-
-# Configure esbuild (the version is required)
-config :esbuild,
-  version: "0.25.4",
-  agentic_assistant_platform_ve: [
-    args:
-      ~w(js/app.js js/widget_loader.ts js/widget_frame.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
-    cd: Path.expand("../assets", __DIR__),
-    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
-  ]
-
-# Configure tailwind (the version is required)
-config :tailwind,
-  version: "4.1.12",
-  version_check: false,
-  path: Path.expand("../assets/node_modules/.bin/tailwindcss", __DIR__),
-  agentic_assistant_platform_ve: [
-    args: ~w(
-      --input=assets/css/app.css
-      --output=priv/static/assets/css/app.css
-    ),
-    cd: Path.expand("..", __DIR__)
-  ],
-  agentic_assistant_platform_ve_widget: [
-    args: ~w(
-      --input=assets/css/widget.css
-      --output=priv/static/assets/css/widget.css
-    ),
-    cd: Path.expand("..", __DIR__)
-  ]
+  render_errors: [formats: [json: AgenticAssistantPlatformVeWeb.ErrorJSON], layout: false],
+  pubsub_server: AgenticAssistantPlatformVe.PubSub
 
 # Configure Elixir's Logger
 config :logger, :default_formatter,

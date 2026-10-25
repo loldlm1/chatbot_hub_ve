@@ -173,19 +173,22 @@ card guards show detail/options links, never quick-add. Preserve title/price/
 image/slug/availability; resolve native variants on detail, with no hydration or
 ID translation. Native SDK cards retain their quick-add/options behavior.
 
-## Widget and platform security
+## Chat and platform security
 
-Preserve `/widget/v1/embed.js`, `/widget/v1/frame`, output bundle filenames,
-script data attributes, `window.AgenticAssistantPlatformVeWidget`, postMessage
-names, storage keys, DOM/CSS hooks, API payloads, SSE events and public errors.
-Widget browser requests use tenant public ID, widget token, request Origin and
-scoped anonymous session identity. The iframe carries the effective storefront
-parent origin in `X-Widget-Parent-Origin`, derived from the validated postMessage
-event origin. Raw widget tokens travel through validated postMessage, never
-iframe URLs. Organization widget scope remains explicit.
-Validate postMessage origins and payload shape; parent page context affects
-layout/context only. Clean up listeners, timers, observers, abort controllers,
-pending network work and globals on teardown. No new widget runtime is implied.
+The legacy `/widget/v1`, v1 widget/organization-widget and admin HTTP surfaces,
+LiveView sockets and generated browser asset serving are retired. No compatibility
+facade is provided. Frozen browser inputs remain disconnected for their owning
+frontend plan. New chat endpoints remain unavailable until their durable v2
+service and capability checks are implemented and verified.
+
+The low-privilege widget key remains a scoped digest credential, separate from
+server integration/provider credentials. Tenant ownership and exact origin checks
+remain domain invariants. Browser/parent context cannot authorize provider use,
+private tenant selection, commerce mutations or a wider retrieval scope.
+
+The retained legacy admin domain has no browser entrypoint. Its existing
+owner/audit/export restrictions below remain applicable to its offline callers
+until its owning retirement; they do not imply a current management UI.
 
 Internal admin is active-owner-only. Summary views show bounded safe identifiers,
 statuses, counters and hashes; diagnostics do not imply structural execution proof.

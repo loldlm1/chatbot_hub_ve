@@ -25,15 +25,15 @@ Native and Docker builder versions are Elixir 1.19.6/OTP 28.5.0.8. The builder
 and runner retain Debian bookworm (`bookworm-20261020-slim`). The matching image
 with OTP 28.5 was unavailable; the published patch release is pinned consistently.
 
-`mix setup` creates/migrates the selected dev DB, seeds model catalog and builds
-assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
+`mix setup` fetches dependencies and creates/migrates the selected dev DB without
+legacy model/workflow seeds or browser assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
 never use it against preserved data. For isolated checks, choose a unique absent
 `MIX_TEST_PARTITION`; the DB is `agentic_assistant_platform_ve_test<SUFFIX>`.
 Development `PGDATABASE` does not select test DB. Supply PG credentials privately.
 
-Compile/build required test assets once when missing (`MIX_ENV=test mix assets.build`).
-Assets use npm-managed Tailwind and esbuild aliases. Do not disable optimization
-or add alternate widget bundles as a runtime workaround.
+The backend no longer builds or serves browser assets. Retired widget/admin
+route tests are removed; retained account/token/audit/search/callback tests stay.
+Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention.
 
 ## Provider transport boundary
 
@@ -116,52 +116,107 @@ For an authorized visual change:
 
 Use bounded evidence and the [debugging protocol](#debugging). Avoid credentials,
 private transcripts/prompts, raw provider/tool bodies and sensitive UI state in
-captures. A logged-out `/admin/login` GET in a fresh context can demonstrate the
-capture/image-inspection route without owner or tenant fixtures; it does not
-validate other application surfaces or a design improvement. Check the configured
-browser executable before capture: an installed Playwright package does not prove
-its matching browser is present. Report missing runtime/browser/image access and
-leave the affected acceptance incomplete rather than inventing visual results.
-No new service, browser installation, dependency or redesign follows implicitly.
+captures. Retired `/admin` pages cannot supply current browser evidence. Native
+browser transport QA for this headless backend belongs to the durable chat sprint;
+it must exercise authorization, CORS and streaming behavior with safe data.
+Screenshots of JSON do not establish those properties. Historical `.qa/web`
+scripts target removed surfaces and are disconnected, not current QA commands.
 
 ## Onboarding and derived catalog
 
-1. Create/update the internal owner with privately supplied `ADMIN_EMAIL` and
-   `ADMIN_PASSWORD` via `mix accounts.create_operator`. It enforces owner role,
-   rejects role overrides and preserves status unless explicitly changed.
-2. Create the active tenant and its active commerce connection in `/admin`.
-   Use exact source/store identity, encrypted bearer and a reachable scoped Rails
-   base URL. Legacy `runtime_env_var` references resolve only on the server.
-3. Set `metadata.public_storefront_base_url` to the actual Next origin/base path.
-   Never publish product URLs pointing to the internal Rails commerce interface.
-4. Enqueue catalog sync in the tenant integration UI; inspect completed page count,
-   status and product/chunk state. Never infer successful full completion from an
-   enqueued job or a first page. Failed partial sync cannot delete unseen products.
-5. Create separate catalog-read/events keys with minimal scopes. Supply search
-   URL/token only to the Next server. Rails callback preferences point to Phoenix
-   with exact `source_store_id`; its event token uses a private server env reference.
-6. Widget enablement is separate: allowed parent origin, low-privilege widget key,
-   install snippet and supported workflow readiness. Search success is not chat
-   readiness. Raw keys are shown once; rotate/revoke through owned admin controls.
+1. Select an absent owned development DB and stable private Vault/digest keys;
+   run migrations. Never reset the preserved original DB.
+2. For synthetic QA, create an owned private directory (`0700`) outside the
+   checkout and use `mix assistant.bootstrap` as shown in [README](../README.md).
+   It creates a tenant, allowed origin and narrowly scoped digest keys through
+   the retained contexts, with an exclusive `0600` one-time handoff. Existing
+   files and duplicate QA identities are refused without rotation. No raw key is
+   printed, stored in tenant settings, or recoverable from its digest.
+3. `--sample-product` creates only a disabled credential-free synthetic commerce
+   connection and lexical product chunks. It enqueues no embedding/sync job and
+   calls no external service. It is distinct from a real Rails connection.
+4. Real commerce setup uses scoped `Tenants`, `ApiKeys` and `Ecommerce` operations.
+   Require an active connection, exact source/store identity, encrypted bearer
+   and `metadata.public_storefront_base_url` pointing to Next. There is no general
+   management REST endpoint or replacement admin UI.
+5. Next receives only `integration:catalog:read`; Rails callbacks receive a
+   separate `integration:catalog:events` key. Catalog sync runs through Oban.
+   Verify full page completion before missing-product deletion. Failed partial
+   feeds cannot delete unseen products or affect another tenant/connection.
 
-Bounded retrieval inspection:
+The original seed module and legacy domain fixtures remain solely for retained
+offline tests until Sprint 4. They are excluded from setup/new QA bootstrap.
+`agent_memory`, legacy `chat`, `llm_validation` and `summaries` queues are paused;
+the AgentMemory pruning cron is removed. Catalog, embeddings, integrations,
+usage and relevant retention remain. New durable chat will explicitly own its
+queue when adopted. The original database/jobs are never imported or drained.
 
-```sh
-mix rag.reindex_chunks --tenant-public-id <tenant-public-id> --dry-run
-mix openrouter.benchmark --dry-run --limit 1
-mix llm.strict_schema_report --chat-session-public-id <chat-session-public-id>
+## Disconnected frontend inputs
+
+The following exact tracked files are preserved byte-for-byte and are not built,
+served or invoked by backend QA. Their frontend exit condition is an authorized
+frontend plan that adopts the verified v2 contract or deliberately retires them.
+They retain historical references to removed LiveView/HTML packages/endpoints;
+no current build/test compatibility is promised.
+
+```text
+.qa/web/package-lock.json
+.qa/web/package.json
+.qa/web/playwright.config.ts
+.qa/web/support/admin_phase_51_local.exs
+.qa/web/support/admin_phase_54_local.exs
+.qa/web/support/admin_phase_65_local.exs
+.qa/web/support/admin_phase_66_local.exs
+.qa/web/support/admin_phase_68_local.exs
+.qa/web/tests/admin-attempt-audit.spec.mjs
+.qa/web/tests/admin-chat-audit.spec.mjs
+.qa/web/tests/admin-economics.spec.mjs
+.qa/web/tests/admin-evidence-tools.spec.mjs
+.qa/web/tests/admin-llm-routing.spec.mjs
+.qa/web/tests/admin-openrouter-models.spec.mjs
+.qa/web/tests/admin-organizations.spec.mjs
+.qa/web/tests/admin-phase-51-accessibility.spec.mjs
+.qa/web/tests/admin-phase-51-baseline.spec.mjs
+.qa/web/tests/admin-phase-51-responsive.spec.mjs
+.qa/web/tests/admin-phase-66-workflow-gates.spec.mjs
+.qa/web/tests/admin-phase-68-canary-readiness.spec.mjs
+.qa/web/tests/admin-staging-correlation.spec.mjs
+.qa/web/tests/admin-tenant-expertise.spec.mjs
+.qa/web/tests/admin-workflow-simulation.spec.mjs
+.qa/web/tests/organization-widget.spec.mjs
+.qa/web/tests/phase-56-organization-rag.spec.mjs
+.qa/web/tests/phase-56-widget-rag.spec.mjs
+.qa/web/tests/staging-widget.spec.mjs
+.qa/web/tests/widget-live-workflow.spec.ts
+.qa/web/tests/widget-retry-state.spec.ts
+.qa/web/tests/widget-sprint-7.spec.ts
+.qa/web/tests/widget-tool-activity.spec.mjs
+assets/css/app.css
+assets/css/widget.css
+assets/js/app.js
+assets/js/widget_frame.ts
+assets/js/widget_frame/dom.ts
+assets/js/widget_frame/errors.ts
+assets/js/widget_frame/retry_state.ts
+assets/js/widget_frame/storage.ts
+assets/js/widget_frame/types.ts
+assets/js/widget_loader.ts
+assets/js/widget_loader/protocol.ts
+assets/js/widget_loader/types.ts
+assets/package-lock.json
+assets/package.json
+assets/tsconfig.json
+assets/vendor/daisyui-theme.js
+assets/vendor/daisyui.js
+assets/vendor/heroicons.js
+assets/vendor/topbar.js
 ```
 
-Omitting reindex `--dry-run` enqueues mutation of derived state. Live provider
-benchmarks and Bumblebee/model downloads require separate explicit scope/cost
-choices; keep fake/local providers for compatibility checks. Durable work belongs
-in Oban; inspect only scoped owned jobs and retry reasons. Pruning is split across
-chat/memory/snapshot/usage/trace/integration workers; inspect each policy/backlog,
-not one imagined universal deletion task. Retention defaults are in the contract.
+## Retained legacy workflow operations
 
-## Workflow operations
-
-These task names retain historical Phase69 naming; default workflow commands
+These original tasks remain temporarily for offline fixtures until Sprint 4.
+Do not use them for new QA onboarding or execute them against the owned QA DB.
+Their task names retain historical Phase69 naming; default workflow commands
 scope to staging and refuse production. A local command does not authorize remote
 access or prove that staging infrastructure exists.
 

@@ -38,10 +38,6 @@ config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   secret_key_base: "XhAMEco7rBif7ZQ/8BhyLS2JhGt+PPBwLKM2wSudOeMVRcmx3rbsZxd2NdLnoM52",
   server: false
 
-# In test we don't send emails
-config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Mailer,
-  adapter: Swoosh.Adapters.Test
-
 config :agentic_assistant_platform_ve, Oban, testing: :manual
 
 config :agentic_assistant_platform_ve,
@@ -63,18 +59,11 @@ config :agentic_assistant_platform_ve,
 
 config :bcrypt_elixir, log_rounds: 1
 
-# Disable swoosh api client as it is only required for production adapters
-config :swoosh, :api_client, false
-
 # Print only warnings and errors during test
 config :logger, level: :warning
 
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime
-
-# Enable helpful, but potentially expensive runtime checks
-config :phoenix_live_view,
-  enable_expensive_runtime_checks: true
 
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,

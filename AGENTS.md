@@ -9,9 +9,9 @@
   `git status --short` before edits. Explicit user scope and host precedence apply.
 - Main owns every deliberate write. At most two read-only leaf helpers concurrently, no
   descendants, delegated implementation, cache writes, tests or service launches.
-- Local work only for accepted compatibility and project-agent setup. No defined staging or
+- Local work only for the accepted backend simplification and project-agent setup. No defined staging or
   production VPS: no remote access, deployment, push or merge is authorized.
-  RAG, LLM and widget redesign, Flutter and commerce mutations remain deferred.
+  Retrieval redesign, a new frontend, Flutter and commerce mutations remain deferred.
 
 ## Specialists and committed guidance
 
@@ -86,8 +86,7 @@
   controllers. Derive server API scope from token digests, never caller tenant IDs.
   Organization assistants retrieve only active authorized knowledge-scope tenants.
 - Use contexts/domain modules for business rules and database constraints for
-  ownership/uniqueness. Review migrations for locks/data/rollback; none are part
-  of this compatibility change. Use native `mix ecto.gen.migration` when authorized.
+  ownership/uniqueness. Review authorized migrations for locks/data/rollback; preserve historical migrations. Use native `mix ecto.gen.migration` when authorized.
 - Never expose integration/admin/provider credentials, session tokens, prompts,
   raw transcripts or provider/tool payloads in browser assigns, logs or exports.
   The only raw-key UI exception is immediate owner creation/rotation handoff;
@@ -105,14 +104,13 @@
 - Execute supported compiled workflow assignments or return bounded unavailable;
   static fallback is retired. Artifacts/models/browser inputs cannot grant scope,
   tool authority, memory writes, approvals or runtime adoption.
-- Preserve all public widget paths, assets, attributes, global/postMessage names,
-  storage keys, DOM hooks, API/SSE shapes and error codes. Validate origins and
-  payloads; parent context cannot authorize private access. Clean up timers,
-  observers, listeners, abort controllers and pending work on teardown.
-- Follow Phoenix 1.8/LiveView conventions: app shell starts with `Layouts.app`,
-  passes `current_scope` where configured; flash groups stay in layouts. Use
-  imported icon/input components, existing bundles and Tailwind v4 imports.
-  No raw `@apply`, inline scripts or new React/Vite/widget runtime/dependencies.
+- Legacy admin, v1 widget/organization-widget routes, LiveView sockets and browser
+  asset serving are retired. Preserve frozen browser source/package/QA inputs for
+  their owning frontend plan; see the operations inventory. New chat HTTP routes
+  remain unavailable until their durable service and authorization are verified.
+  Parent/browser context cannot grant private scope or provider authority.
+- Use native Phoenix JSON controllers/routes, existing contexts and bundles.
+  No inline scripts, React/Vite/widget runtime or new frontend dependencies.
 
 ## Verification and maintenance
 

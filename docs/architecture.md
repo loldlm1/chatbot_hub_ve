@@ -59,16 +59,29 @@ Bypass provide isolated test boundaries. Internal LLM routing owns attempts,
 provider admission, budgets and safe diagnostics; it is not a browser SDK.
 Accepted memory is durable and scoped in PostgreSQL. See [workflows](workflows.md).
 
-## Browser boundaries
+## HTTP and browser boundaries
 
-Phoenix LiveView owns the internal admin UI. The storefront widget is a small
-loader plus platform-hosted iframe: parent CSS/context cannot grant private
-access. Widget token/origin checks, API/SSE contracts and teardown cleanup are
-public compatibility boundaries. See the [contract](ecommerce-integration-contract.md).
+The backend currently serves health/status, scoped storefront search and catalog
+callbacks. Admin/v1 widget controllers, views, LiveView sockets and static asset
+serving are retired. A replacement chat API is not exposed yet. The accepted
+engine conversion and durable v2 transport will supply that boundary in later
+sprints; no request falls back to a canned or legacy widget response.
 
-Next calls Phoenix search server-side. Custom `spree_product_<integer>` citation
-IDs are distinct from native Store API v3 product/variant IDs. Search cards are
-navigation-only; native detail resolves variants and retains commerce behavior.
+Next still calls Phoenix search server-side. Custom `spree_product_<integer>`
+citation IDs remain distinct from native Store API v3 product/variant IDs.
+Search cards are navigation-only; Rails retains commerce authority.
+
+The original workflow/Assistant/Widget/AgentMemory/LLM domains and historical
+schema still compile for retained offline fixtures/evaluation. They have no old
+HTTP entrypoints, and their queues are paused where they could initiate inference
+or memory work. Sprint 4 owns their coherent consumer/schema removal. No old jobs
+are imported into the fresh QA database. Account/token/audit, commerce/catalog,
+RAG/local embedding and retention services remain.
+
+Frozen browser inputs are disconnected, listed exactly in
+[operations](operations.md#disconnected-frontend-inputs). They remain for the
+future frontend owner; their preservation is not a claim that the removed
+LiveView dependencies or old endpoints still support those bundles/tests.
 
 ## Implemented state and limits
 
