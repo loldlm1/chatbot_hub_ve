@@ -152,3 +152,8 @@
   search/widget contracts, admin safety and retention.
 - [Workflows](docs/workflows.md): native profiles, authority, memory, traces and recovery.
 - [Operations](docs/operations.md): checks, onboarding, debugging and recovery.
+
+- GitHub CI is removed; repository Actions execution is disabled. Run the native
+  checks documented here locally before publication. Do not add GitHub workflows
+  or re-enable Actions without an explicit user request. Source pushes use local
+  verification and exact remote-head receipts; they do not require hosted CI.
