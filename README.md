@@ -65,6 +65,29 @@ variant authority. See the [contract](docs/ecommerce-integration-contract.md).
 Local deterministic embeddings and fake legacy providers are offline defaults;
 real model/provider acceptance is separate.
 
+## Provider connections
+
+With a persistent private Vault key loaded, connect from an owner-private file
+outside Git; never put tokens in command arguments:
+
+```sh
+mix providers.connect --tenant-public-id <public-id> --role primary --auth-mode oauth --model <model-id> --credential-file /private/dedicated-login/auth.json --format codex --dedicated-source
+mix assistant.status --tenant-public-id <public-id>
+```
+
+Use a dedicated one-off official login, preserving personal CLI auth. OAuth import
+must pass refresh before credentials become usable. The encrypted database then
+owns rotation; preserve the latest ciphertext and Vault key, and retire only the
+verified import's owned plaintext source. Failed or uncertain refresh requires
+recovery through the same connection, using `--reconnect <connection-id>`.
+
+API-key support accepts `--credential-env OPENAI_API_KEY` or
+`--credential-env OPENROUTER_API_KEY` with the matching primary/fallback role;
+fallback starts disabled. API-key live verification is deferred. Quota/reset
+capability is unavailable on the selected transport. See
+[onboarding and recovery](docs/operations.md#provider-connection-onboarding).
+These connections do not activate the future assistant engine by themselves.
+
 ## Verification
 
 ```sh

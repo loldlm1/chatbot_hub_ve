@@ -29,6 +29,7 @@ config :agentic_assistant_platform_ve, Oban,
     chat: [limit: 10, paused: true],
     catalog: 5,
     embeddings: 2,
+    provider_refresh: 2,
     llm_validation: [limit: 2, paused: true],
     summaries: [limit: 2, paused: true],
     usage: 5

@@ -4,7 +4,13 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilterTest do
   alias AgenticAssistantPlatformVe.Providers.LogFilter
 
   test "library diagnostics discard structured messages and untrusted metadata" do
-    for module <- [ReqLLM.Streaming.Failure, BeamWeaver.Core.ChatModel] do
+    for module <- [
+          ReqLLM.Streaming.Failure,
+          BeamWeaver.Core.ChatModel,
+          Finch.HTTP2.Pool,
+          Req.Finch,
+          Mint.HTTP2
+        ] do
       event = %{
         level: :warning,
         msg: {:report, %{body: "private-body", headers: [authorization: "private-key"]}},
@@ -12,6 +18,7 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilterTest do
       }
 
       filtered = LogFilter.filter(event, nil)
+      assert is_map(filtered)
       assert filtered.msg == {:string, "Provider library diagnostic; payload omitted"}
       assert filtered.meta == %{mfa: {module, :invoke, 3}, time: 123}
       refute inspect(filtered) =~ "private-"

@@ -89,6 +89,13 @@ LiveView dependencies or old endpoints still support those bundles/tests.
   `Providers`. It resolves tenant connection references per call and does not
   replace the active inference path yet. BeamWeaver owns iteration/tool execution;
   ReqLLM supplies HTTP transport. See the [transport boundary](operations.md#provider-transport-boundary).
+- Tenant provider connections use identity/generation-bound encrypted envelopes,
+  one primary authentication mode and a disabled-by-default OpenRouter fallback.
+  OAuth verification, short leases, fenced rotation, scheduled/demand refresh and
+  generation checks are implemented separately from the old runtime.
+  Pending verification and uncertain rotation cannot supply inference credentials.
+  The selected transport has no supported quota/reset probe. Offline acceptance
+  does not establish a real account connection or provider inference.
 - Technical rename and chunk/keyword search are implemented. Nine pinned shared
   skills support four distinct native read-only roles: Phoenix researcher,
   platform reviewer, widget TypeScript and web UI/UX with visual art direction.

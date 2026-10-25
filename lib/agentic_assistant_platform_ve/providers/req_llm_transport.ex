@@ -222,7 +222,7 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
         request_opts =
           request_opts
           |> Keyword.merge(credentials(connection))
-          |> Keyword.merge(dispatch_options(mode, opts))
+          |> Keyword.merge(dispatch_options(mode, opts, connection))
 
         request_opts =
           if connection[:base_url],
@@ -241,23 +241,28 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
     end
   end
 
-  defp dispatch_options(:stream, opts) do
+  defp dispatch_options(:stream, opts, connection) do
     [
       on_finch_request: fn request ->
         case guard(opts) do
-          :ok -> request
-          {:error, reason} -> raise DispatchError, reason: reason
+          :ok ->
+            Finch.Request.put_private(request, :req_llm_before_dispatch, fn ->
+              dispatch_guard(opts, connection)
+            end)
+
+          {:error, reason} ->
+            raise DispatchError, reason: reason
         end
       end
     ]
   end
 
-  defp dispatch_options(:invoke, opts) do
+  defp dispatch_options(:invoke, opts, connection) do
     [
       req_http_options: [
         redirect: false,
         adapter: fn request ->
-          case guard(opts) do
+          case dispatch_guard(opts, connection) do
             :ok -> Req.Finch.run(request)
             {:error, reason} -> {request, %DispatchError{reason: reason}}
           end
@@ -265,6 +270,24 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
       ]
     ]
   end
+
+  defp dispatch_guard(opts, connection) do
+    with :ok <- guard(opts),
+         :ok <- before_wire(opts),
+         :ok <- connection_guard(connection),
+         do: guard(opts)
+  end
+
+  defp before_wire(opts) do
+    if callback = opts[:before_wire], do: callback.(), else: :ok
+  end
+
+  defp connection_guard(
+         %AgenticAssistantPlatformVe.Providers.Credentials.Resolved{} = connection
+       ),
+       do: AgenticAssistantPlatformVe.Providers.Credentials.wire_guard(connection)
+
+  defp connection_guard(_), do: :ok
 
   defp resolve(model, opts) do
     case opts[:resolve_connection] do

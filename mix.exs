@@ -60,6 +60,7 @@ defmodule AgenticAssistantPlatformVe.MixProject do
       {:ecto_sql, "~> 3.13"},
       {:postgrex, "~> 0.22"},
       {:req, "~> 0.7.2"},
+      {:finch, path: "vendor/finch", override: true},
       {:beam_weaver, "1.0.0"},
       {:req_llm, path: "vendor/req_llm", override: true},
       {:oban, "~> 2.22"},

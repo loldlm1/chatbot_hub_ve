@@ -56,6 +56,21 @@ source in local builds and Docker; no mutation of installed package caches is
 required. Replace the patches with a verified official release when available.
 Logger filtering complements these source patches and does not sanitize telemetry.
 
+An additional narrow ReqLLM adaptation runs the trusted generation/deadline/
+cancellation guard inside its supervised streaming task immediately before each
+native Finch dispatch, after pool setup. Construction-time checks alone leave an
+asynchronous gap. A barrier fixture advances the generation during that gap and
+verifies zero HTTP requests. No automatic retry is enabled by this adaptation.
+
+`vendor/finch` pins the 26-file runtime source projection of Finch 0.24.0. Its
+provenance file records upstream/package/local hashes and the single telemetry
+adaptation. Metadata is projected before emission: no request/response structures,
+headers, bodies, accumulators, raw errors or stack traces. Native event names,
+numeric timing/status and span identity remain. HTTP/1 and HTTP/2 fixtures cover
+normal/streaming failure and exception propagation; Logger filtering also covers
+Req/Finch/Mint reports. These patches preserve wire payloads and do not enable a
+new inference path.
+
 OAuth calls supply `auth_mode: :oauth`, an access token and account identity
 directly. This bypasses ReqLLM's file-managed OAuth refresh. Stock file refresh
 persists plaintext JSON and is unsuitable for application credentials. The
@@ -72,9 +87,61 @@ entrypoint must also reject tracing configuration and inherited context before
 its middleware can capture messages. A Noop exporter still activates raw capture.
 OAuth's Codex adapter strips output-token limits: callers must bound stream size,
 deadlines and persistence, including summary calls, and measure live behavior.
-Provider quota/reset support remains unverified; report unknown/unavailable until
-a supported route is demonstrated. Offline fixtures do not prove live OAuth,
+Provider quota/reset support is unavailable through this selected ReqLLM route.
+The [documented account interface](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+belongs to a separate app-server runtime, which is not adopted. The pure quota
+observation parser preserves variable windows, multiple buckets and authoritative
+reset-credit counts; it performs no request and cannot enable runtime capability.
+No reset credit is consumed. Offline fixtures do not prove live OAuth,
 refresh, provider spending or inference quality.
+
+## Provider connection onboarding
+
+Use `mix providers.connect` and `mix assistant.status` as shown in README. These
+are privileged local operations without HTTP callers. Choose the tenant explicitly
+and reload its active scope. The actual running Vault cipher must use a persistent
+non-default key. Keep the matching key/database recovery outside Git and disposable
+task storage. A changed process environment after boot does not change the cipher.
+
+Import files must be regular, owner-private, bounded to 64 KiB, outside the actual
+checkout, with an owned private parent and no symlink ancestors. Default JSON is
+an object with `tenant_public_id` and `credentials`; API-key credentials contain
+only `api_key`, OAuth contains `access_token`, `refresh_token`, `account_id` and
+ISO8601 `expires_at`. Native `auth.json` imports require `--format codex
+--dedicated-source`; use an isolated one-off official login into owned private
+storage, never an active personal CLI credential file. The native account and
+token claims must agree. Decoded claims bind the expected account; only a
+successful upstream refresh establishes verified provider identity.
+
+OAuth import remains `verification_required` until refresh succeeds. It schedules
+no background work before verification and cannot supply inference credentials.
+Keep the source on failure. After successful rotation, verify encrypted decryption
+and safe status, then stop the one-off login utility and retire only its owned
+plaintext authority. Preserve the latest encrypted generation and key; never put
+an old refresh token back over a newer one. API projects cannot be proven distinct
+merely by comparing different key strings; there is no shared-account feature.
+
+Normal verified refresh uses the released callback with retries/redirects disabled,
+a 10-second maximum HTTP deadline beneath a 30-second lease, a 64-KiB response
+collection limit before decoding, and a 60-second scheduling margin. Compression
+stays off; unsolicited encoded responses are uncertain. Concurrent jobs/turns use
+the same committed lease. Only the current generation/lease can persist rotation
+and atomically schedule its successor. Known non-dispatch restores usability;
+invalid grant requires reconnect; ambiguous sends/crashes/failed persistence fence
+the old token. Recovery jobs or normal demand fence an expired lease without
+dispatching it again. Jobs carry tenant/connection IDs and generation only.
+
+Safe status exposes connection mode/state/expiry/error, never credentials or raw
+provider errors. `--reconnect <connection-id>` replaces the same tenant-owned
+authority and invalidates old generations. Stop refresh producers before source/DB
+rollback, preserve the latest credential state and reconnect when required. Git
+rollback cannot undo an upstream token rotation.
+
+The current OAuth compatibility route is for local verification. Official guidance
+distinguishes local applications from commercial/hosted integrations, for which
+[Sign in with ChatGPT](https://developers.openai.com/siwc) has its own access and
+client-registration requirements. No hosted integration, registration or deployment
+is established by this local implementation.
 
 ## Project agent and visual review checks
 

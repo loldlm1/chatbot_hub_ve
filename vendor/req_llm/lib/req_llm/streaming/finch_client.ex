@@ -333,7 +333,14 @@ defmodule ReqLLM.Streaming.FinchClient do
         opts
       end
 
-    Finch.stream(%{request | private: private}, finch_name, acc, callback, opts)
+    # Application-owned guards must run in this transport task after pool setup,
+    # rather than only during construction before its asynchronous handoff.
+    {before_dispatch, private} = Map.pop(private, :req_llm_before_dispatch)
+
+    case if(before_dispatch, do: before_dispatch.(), else: :ok) do
+      :ok -> Finch.stream(%{request | private: private}, finch_name, acc, callback, opts)
+      {:error, reason} -> {:error, reason, acc}
+    end
   end
 
   defp ensure_connection_pool(finch_name, pool, pool_options) do

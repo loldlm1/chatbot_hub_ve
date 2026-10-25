@@ -4,6 +4,7 @@
     "lib/req_llm/provider/chunk_accumulator.ex": "Emit only bounded args-loss reason; omit untrusted tool names/IDs from telemetry.",
     "lib/req_llm/providers/openai_codex.ex": "Reuse resolved inline model while encoding stream body; avoid cold catalog lookup before dispatch.",
     "lib/req_llm/stream_server.ex": "Contain malformed provider decoder exceptions as bounded terminal failure instead of crashing its linked caller.",
+    "lib/req_llm/streaming/finch_client.ex": "Run the trusted private generation/deadline/cancellation guard inside the supervised streaming task immediately before each native Finch.stream call, after pool setup; reject dispatch without retry when denied.",
     "lib/req_llm/telemetry.ex": "Before emission, replace raw exceptions and project numeric token/cost fields; validate reasoning counts. Preserve status/finish and known numeric usage."
   },
   "hex_inner_checksum": "4f0b2c4da1261fb83f4fe678c741ab45ae9baaa0ffe2779b48b771e58d54e4a2",
@@ -216,7 +217,7 @@
     "lib/req_llm/stream_server.ex": "91477eb58ea79556a5c1207970ac764b22f7c652fcc56f31efec7da8a63c624b",
     "lib/req_llm/streaming.ex": "0e47d5ee45d05383c58d565163ed6db706c8c8d5767453d55a8a0cdc2c6fccc1",
     "lib/req_llm/streaming/failure.ex": "11bacdd6f3f65ec92746fa8dee9176beaf13f1b5f3079b43bce2222e61d59f6b",
-    "lib/req_llm/streaming/finch_client.ex": "bcc031f25f418609a2c1b997f366d903c7cf8b2a23c98f491586b7d4da03dee3",
+    "lib/req_llm/streaming/finch_client.ex": "4c82f376a638029aceac2f9e70530b1d7b487c03ad1b92943b3e30f536b987e5",
     "lib/req_llm/streaming/fixtures.ex": "5c48e661fad886b01101360f082c2367913d30d751ee861dc6cb79e4b77ff690",
     "lib/req_llm/streaming/http2_duplex_session.ex": "44674611899bb1a5a1f6c49d65e724d7526e85185f6b6b9f16ab58f9371727e4",
     "lib/req_llm/streaming/in_process_client.ex": "42d750cc82ff68725b0d595d03ae2f6194334ff8a69586786954a8bbb4f78c65",

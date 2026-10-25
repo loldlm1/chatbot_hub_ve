@@ -54,7 +54,13 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilter do
   defp library?(module) when is_atom(module) do
     name = Atom.to_string(module)
 
-    name in ["Elixir.ReqLLM", "Elixir.BeamWeaver"] or
-      String.starts_with?(name, ["Elixir.ReqLLM.", "Elixir.BeamWeaver."])
+    name in ["Elixir.ReqLLM", "Elixir.BeamWeaver", "Elixir.Req", "Elixir.Finch", "Elixir.Mint"] or
+      String.starts_with?(name, [
+        "Elixir.ReqLLM.",
+        "Elixir.BeamWeaver.",
+        "Elixir.Req.",
+        "Elixir.Finch.",
+        "Elixir.Mint."
+      ])
   end
 end
