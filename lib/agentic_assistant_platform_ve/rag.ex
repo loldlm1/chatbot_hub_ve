@@ -1,5 +1,4 @@
 defmodule AgenticAssistantPlatformVe.RAG do
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.Session
   alias AgenticAssistantPlatformVe.RAG.Chunks
@@ -13,15 +12,9 @@ defmodule AgenticAssistantPlatformVe.RAG do
   def retrieve_products(%Scope{} = scope, text, opts),
     do: Retriever.retrieve_products(scope, text, opts)
 
-  def retrieve_products(%RuntimeScope{} = scope, text, opts),
-    do: Retriever.retrieve_products(scope, text, opts)
-
   def build_grounding(scope, session, message, opts \\ [])
 
   def build_grounding(%Scope{} = scope, %Session{} = session, %Message{} = message, opts),
-    do: Grounding.build(scope, session, message, opts)
-
-  def build_grounding(%RuntimeScope{} = scope, %Session{} = session, %Message{} = message, opts),
     do: Grounding.build(scope, session, message, opts)
 
   def refresh_product_embedding(%Scope{} = scope, product_or_id, opts \\ []),

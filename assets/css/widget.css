@@ -1029,14 +1029,6 @@ textarea {
   color: #8A5B16;
 }
 
-.aapv-retention-notice {
-  margin: 0;
-  padding: 0 14px 10px;
-  color: var(--aapv-muted);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
 .aapv-composer {
   display: grid;
   min-width: 0;

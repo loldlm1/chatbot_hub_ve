@@ -3,10 +3,10 @@ defmodule AgenticAssistantPlatformVe.Sentry do
     authorization bearer cookie password secret token api_key apikey credential
     prompt message content payload raw_payload raw_body request_body response_body
     raw_request raw_response provider_payload provider_request provider_response
-    transcript session_token session_cookie payment_proof proof_image
+    transcript session_token session_cookie payment_proof proof_image capability
   )
 
-  @token_pattern ~r/(aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+)/i
+  @token_pattern ~r/(aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+|cvc_[A-Za-z0-9_-]{43})/i
   @bearer_pattern ~r/(Bearer\s+)[A-Za-z0-9._~+\/=-]+/i
 
   def before_send(event), do: scrub(event)

@@ -24,8 +24,7 @@ handoff is authorized by this contract. Those need a new version/security plan.
 
 Infer tenant from token digest, not `tenant_id` in params. Active owner/tenant,
 key type/scopes, connection and store selection all remain required. A token for
-one store cannot authorize another host/store. Organization tokens/knowledge
-scopes and provider credentials remain separately authorized.
+one store cannot authorize another host/store. Organizations only group tenants and grant no chat, retrieval or provider scope.
 
 Generated API/widget/integration/admin keys use HMAC-SHA256 digests and one-time
 raw-key disclosure. Login session tokens use plain SHA-256 hashes and private
@@ -39,27 +38,6 @@ low-privilege widget key and private session cookie cross their normal browser
 boundary. Authenticated owners may receive generated integration/admin keys only
 in immediate creation/rotation handoff, never persisted, flashed, put in URLs or
 sessions, logged/audited or redisplayed after remount/navigation.
-
-New agent provider connections are owned by exactly one tenant or organization;
-organization knowledge membership cannot select another tenant's credentials.
-Every owner mutation rechecks the persisted active owner/session and active scope.
-OAuth state is single-use, expiring and bound to that initiating session. The
-HTTP127.0.0.1 callback carries only the official authorization exchange, never
-assistant content. JWT signature/issuer/audience/nonce and granted inference
-scopes are verified before encrypted storage. Expired or ambiguous rotating
-refreshes require reauthorization; late completion cannot restore a replaced
-connection. Owner-requested renewal is a one-shot durable job bound to the current
-session, scope, connection and credential version at claim and adoption. Network
-work holds no application transaction. Successful rotation keeps current choices,
-clears old proofs and requires explicit profile verification. Registration/model
-discovery never sets a completed-inference proof.
-
-The Vault uses OTP AES256GCM with fresh IVs and authenticated failure handling,
-preserving the previous GCM envelope/key configuration. Real credentials require
-a private key, not the public development fixture key. ReqLLM debug/payload
-exports are disabled and its application logs are suppressed because upstream
-non-debug failures include raw provider bodies/headers. The project emits bounded
-errors. Hidden reasoning is excluded from its stream projection.
 
 ## Rails producer
 
@@ -194,123 +172,128 @@ card guards show detail/options links, never quick-add. Preserve title/price/
 image/slug/availability; resolve native variants on detail, with no hydration or
 ID translation. Native SDK cards retain their quick-add/options behavior.
 
-## Widget and platform security
+## Chat and platform security
 
-Preserve `/widget/v1/embed.js`, `/widget/v1/frame`, output bundle filenames,
-script data attributes, `window.AgenticAssistantPlatformVeWidget`, postMessage
-names, storage keys, DOM/CSS hooks, API payloads, SSE events and public errors.
-Widget browser requests use tenant public ID, widget token, request Origin and
-scoped anonymous session identity. The iframe carries the effective storefront
-parent origin in `X-Widget-Parent-Origin`, derived from the validated postMessage
-event origin. Raw widget tokens travel through validated postMessage, never
-iframe URLs. Organization widget scope remains explicit.
-Validate postMessage origins and payload shape; parent page context affects
-layout/context only. Clean up listeners, timers, observers, abort controllers,
-pending network work and globals on teardown. No new widget runtime is implied.
+The legacy `/widget/v1`, v1 widget/organization-widget and admin HTTP surfaces,
+LiveView sockets and generated browser asset serving are retired. No compatibility
+facade is provided. Frozen browser inputs remain disconnected for their owning
+frontend plan. The v2 contract below is the browser integration boundary; it does
+not provide a replacement widget, admin presentation or general management API.
 
-Internal admin is active-owner-only. Native summary views show bounded safe IDs,
-statuses, counters and nullable usage/cost with coverage. Scoped conversation and
-turn details link to the scoped run monitor. Its message/tool content loads only
-on explicit expansion after current authorization.
-Lease capabilities, credentials, raw prompts/provider bodies and private reasoning
-are excluded. Builder, prompt reconstruction, old attempt inspectors and exports
-are retired. Return paths remain restricted to the current tenant's admin routes.
-Admin analytics allow at most 31 inclusive UTC days; unknown costs cannot become
-zero or an unlabeled hypothetical estimate. Merchant trace access requires the
-current native Spree permission and exact immutable tenant/store/issuer boundary; owner role alone grants no commerce
-mutation authority.
+The low-privilege widget key remains a scoped digest credential, separate from
+server integration/provider credentials. Tenant ownership and exact origin checks
+remain domain invariants. Browser/parent context cannot authorize provider use,
+private tenant selection, commerce mutations or a wider retrieval scope.
 
-The replacement runtime has a separate owner-controlled OpenRouter entitlement,
-disabled by default. Each tenant receives USD 10 per UTC calendar month when
-enabled, with no rollover or refill on toggle or credential rotation. Storefront,
-admin, memory and child dispatches share the same allowance. Organization-owned
-runs cannot draw tenant funds. OpenAI has operational limits but no application
-USD allowance; authentication or eligibility errors never trigger paid fallback.
+Internal owner intake reloads active owner authority and explicitly selects tenant
+scope before calling the same durable Chat service. Broad management APIs and new
+browser presentation are deferred. Model tools cannot mutate commerce, select other
+tenants/connections or grant approvals. Same-conversation summaries are untrusted
+context; they cannot override fresh product facts or confer private access.
 
-Before an actual OpenRouter send, PostgreSQL reserves integer USD micros against
-a qualified maximum charge. Each actual retry has its own reservation. Missing
-pricing denies dispatch; missing cost or generation identity retains a liability.
-Known charges settle the original month's bucket, including explicit zero. Older
-unresolved holds reduce current availability. Conflicting costs or generation IDs
-retain a conservative hold; a charge above its qualified bound stops further
-fallback admission. Feature changes, restarts and renewal cannot erase liabilities.
-Reconciliation uses the originating credential and fixed HTTPS generation lookup,
-outside database transactions. It never resends inference or invents zero cost.
-Accounting JSON retains exact decimal values. SDK floating-point cost projections
-leave the reservation held until that lossless lookup supplies evidence.
-Financial truth commits independently of retryable content-free usage projection.
-The legacy check-before-send budget and provider stack are removed.
+No raw prompts/transcripts/reasoning/provider/tool payloads or credentials enter
+public projections, routine logs or hosted traces. Provider connection status is
+closed metadata. Raw key disclosure remains limited to immediate scoped creation
+or rotation handoff; no redisplay or general transcript/attempt export is provided.
 
-Widget abuse counters are shared in PostgreSQL behind a cheap local gate. Defaults
-are 10 starts per minute per IP/origin; message submissions are 10 per session,
-30 per IP/origin and 120 per tenant per minute. Stream connections retain their
-separate 30-per-minute ceiling. The socket peer supplies the client IP unless a
-server-configured trusted proxy chain is validated. Caller headers cannot choose
-trusted proxies, tenant ownership or session counter identities.
+## V2 chat HTTP contract
 
-## Private native admin assistant
+All calls require `Authorization: Bearer <widget-key>` with `widget:chat` scope
+and an exact active configured `Origin`. Tenant identity comes from the digest
+key. JSON writes use `Content-Type: application/json`; bodies are capped at 16 KiB
+before parsing, including unsupported media types. Credentials and capabilities
+never belong in query strings. CORS negotiation grants no authority: configured
+actual origins can read auth denials, while successful calls still require the
+token tenant's own origin. Credentialed-cookie CORS is not enabled.
 
-This boundary is separate from read-only custom commerce v1. Native Rails Admin
-API/MCP owns commerce authorization and mutation truth. Phoenix integration
-bindings are configured by platform owners with fixed HTTPS origins, a pinned
-public RSA key, native store/public-client IDs and an encrypted integration token.
-The UUID tenant binding maps to the existing Phoenix tenant; caller tenant IDs
-never select ownership. Public fixture encryption keys cannot accept real grants.
+| Method/path below `/api/v2/chat` | Body / result |
+| --- | --- |
+| `POST /conversations` | `{}` → `201`, `conversation` plus one-time `capability` |
+| `GET /conversations/:id` | `200`, `conversation` and at most 200 recent unexpired redacted `messages` |
+| `POST /conversations/:id/turns` | `{"input":"...","client_turn_id":"..."}` → `202`, `turn` |
+| `GET /conversations/:id/turns/:turn_id/events` | Fetch-compatible SSE; optional `cursor` and public `attempt` |
+| `POST /conversations/:id/turns/:turn_id/cancel` | `{}` → `200`, current `turn` |
+| `POST /conversations/:id/turns/:turn_id/retry` | `{"retry_key":"..."}` → `202`, idempotent attempt |
 
-`POST /api/admin-assistant/session` redeems a signed Rails bootstrap once and
-returns only an ephemeral assistant capability plus the native PKCE consent URL.
-`GET /admin-assistant/oauth/callback` consumes expiring state/code server-side and
-returns credential-free text. The capability authenticates private conversation,
-turn, run, exact approval and receipt-reconciliation APIs. Bodies use HTTPS, exact
-assistant origin and no-store responses. `POST /api/admin-assistant/session/renew`
-requires both the old capability identity and a fresh same-actor Rails assertion;
-expiry alone cannot authorize reading or inference. `DELETE` revokes the session.
-Spree tokens, PKCE verifier, integration/provider keys never enter browser storage,
-frame URLs, assigns, transcripts or logs. Native consent remains limited to staff
-who can already manage OAuth applications; no shared owner grant is introduced.
+After creation every call also sends `X-Conversation-Capability: <capability>`.
+Only its SHA-256 digest is stored. A shared widget key, public ID or another
+same-tenant conversation capability does not grant this conversation. Capabilities
+are not redisplayed or recoverable. Each conversation remains bound to its original
+exact origin even when the tenant allows another origin. Preflight permits the
+documented auth/content/capability/cursor/debug headers and GET/POST methods;
+unsupported headers or origins are denied.
 
-`GET /admin-assistant/frame/:integration_id` is a credential-free document with
-`frame-ancestors` restricted to its configured Rails HTTPS issuer. The parent sends
-only a one-use signed bootstrap assertion/nonce through exact origin/source and
-instance checks. A native host can request `consent_via_parent: true`; the frame
-then sends `aapv-admin:consent-required` with the verified Rails authorization URL
-to that exact parent and hides its direct consent link. The host must finish the
-native popup session refresh before issuing bootstrap, then navigate within the
-already-mounted native consent SPA. This preserves refresh-token revocation;
-popup messages carry no human JWT, bootstrap assertion or assistant capability.
-The frame uses same-origin authenticated fetch with credentials
-omitted; it stores no capability in cookies, URLs or browser storage. Renewal,
-authorization loss and teardown abort pending reads and clear protected content.
-`GET /api/admin-assistant/traces`, `/:id` and `/:id/content/:event_id` expose bounded
-first-party projections only under current native trace permission; expansion is
-explicit. The native Rails dashboard mounts this frame under current per-staff
-consent and store authority; Flutter remains deferred.
+`conversation` contains `id`, `status`, `expires_at`, `version`. Messages contain
+`role`, `sequence`, `text`. Turns contain `id`, `status`, public `attempt`, immutable
+claim `generation`, bounded `error` and the relative `events` URL. Turn status is
+`queued`, `running`, `completed`, `failed` or `cancelled`. Input is nonempty
+UTF-8, at most 1,500 characters/8,000 bytes. Client/retry keys are 8–160 ASCII
+letters, digits, `_` or `-`. Repeated client IDs return one accepted turn/job.
+Retry requires the latest eligible failed/cancelled turn and retains its original
+input. Public fields cannot invoke owner/setup, provider, quota/reset, tool-authority
+or private audit functions.
 
-Qualified native MCP writes require exact expiring human approval and atomic Rails
-preconditions. The durable local effect ledger retains unresolved outcomes through
-cancellation, revocation and restarts. Only current native operation authority and
-a terminal receipt can reconcile; client/model assertions cannot release a hold.
-See [execution](workflows.md#native-spree-admin-execution) and
-[recovery](operations.md#admin-unknown-effect-recovery).
+SSE uses `Accept: text/event-stream`. Frames have `id`, `event`, JSON `data`;
+the DTO contains `id`, `type`, `turn_id`, `attempt`, `generation`, `payload`.
+The closed event vocabulary is `turn.started`, `text.delta`, `tool.started`,
+`tool.completed`, `turn.completed`, `turn.failed`, `turn.cancelled`. Delta payloads
+contain redacted `text`; tool payloads contain allowlisted `name` and `status` only.
+`tool.completed` status may be `completed` or `failed`; the event name alone is
+not success. Completed payload keys are `conversation_version` and `citations`
+(up to five safe cards); failed/cancelled payloads contain a bounded reason. No hidden reasoning,
+tool arguments/results, provider body or credentials enter SSE.
+
+Reconnect with `Last-Event-ID` or `cursor` (not both), preferably also the expected
+public `attempt`. Start from zero; consume owned current-attempt events and
+deduplicate IDs. Reconnect may repeat a received ID but never creates a new answer
+or provider request. Expired history, foreign/unknown cursors and previous attempts
+return stable errors instead of regeneration. Subscription precedes catch-up and
+committed-row polling covers missed notifications. Heartbeat comments keep idle
+streams observable. Healthy streams close gracefully within 30 seconds; an independent lease also
+releases a blocked slow reader. Reconnection is normal. Disconnect leaves durable
+inference running; explicit cancel controls inference. Key/origin revocation or
+expired session access closes an open stream after revalidation. Admission is
+bounded per node to 100 subscribers globally and 10 per tenant, separately from
+inference admission.
+
+Errors are JSON `{"error":{"code":"..."}}`: `401 unauthorized/invalid_session`,
+`403 insufficient_scope/forbidden/tenant_inactive/origin_not_allowed`,
+`404 not_found`, `409 attempt_changed/not_retryable/stale_retry/attempt_limit`
+and stale-attempt/conversation conflicts, `410 session_expired/session_closed/
+expired_event_history`, `400 invalid_request/invalid_cursor` or input/idempotency
+validation, `413 request_too_large`, `429 rate_limited` with `Retry-After`, and
+bounded `503 provider_unavailable/unavailable` or `500 internal_error`. Handle
+errors before switching to SSE. Request/auth-failure and per-key/action limits
+apply; avoid unbounded reconnect loops. Responses use `Cache-Control: no-store`;
+exposed headers are request ID and retry hint. Provider/accounting status remains
+a privileged local/domain operation.
+
+The privileged opt-in acceptance runner pins its OpenRouter model/provider route and
+uses a persistent tenant-bound cumulative cap. A browser capability or ordinary job
+cannot supply that execution authority. The selected model is separate from a validated
+provider-reported model receipt; unknown model/usage/cost remains unknown. These safe
+request receipts are privileged accounting, outside the public SSE contract.
 
 ## Retention
 
-| Data | Default retention |
+| Data | Limit |
 | --- | --- |
-| Redacted message/tool bodies, raw memory copies, checkpoints and trace scratch | At most 30 days; earliest source expiry wins |
-| Idle chat-session expiry | 30 days |
-| Usage events, integration events | 90 days |
+| Redacted conversation messages and same-session summary | Conversation expiry, at most 7 days |
+| Durable SSE detail | Conversation expiry, at most 7 days |
+| Retrieval traces | 30 days |
+| Safe run/request metadata, usage events and integration events | 90 days |
 
-Reads deny expired bodies immediately; scheduled bounded workers remove content.
-Message/turn/run identities remain to preserve financial and action references.
-Approval payloads/nonces and child scratch bodies are cleared without deleting
-unknown-effect holds or native operation receipts. Cleanup is idempotent and also
-covers disabled owners. An old checkpoint cannot renew or recreate expired data.
-Raw events, summaries, reasoning-attempt products and context manifests inherit
-source deadlines; accepted safe observations/conclusions/cards retain their own
-policies, including explicitly durable memory without `expires_at`. Content-free
-usage, financial liabilities and action audit retain separate policies. Legacy
-attempt/snapshot audit tables and their pruners are retired. No permanent full
-transcripts by default. Never log raw messages, prompts, credentials, provider/tool
-payloads or full request/response bodies.
+Conversation reads/mutations/replay reject expired sessions before pruning.
+Scoped bounded pruning clears all summary fields and short-lived message/event
+detail under lifecycle locks, reconciling pending accounting before deleting turns.
+Dependent events drain within the event budget before user-message/turn deletion;
+scoped continuation jobs make progress without waiting for the next daily sweep.
+The lean session identity can remain for retained retrieval provenance. Run/request
+accounting has no conversation-detail FK and survives until its own 90-day prune.
+The acceptance ledger retains content-free commitments independently of 90-day request
+pruning so a restart or pruning cannot reset the paid cap.
+Malformed explicit tenant scope fails before worker/context pruning. Aggregates and action-audit
+policy remain separate. No permanent full transcripts, cross-session accepted
+memory or workflow snapshots remain in the active backend. Never log raw messages,
+prompts, credentials, provider/tool payloads or full request/response bodies.
 See [operations](operations.md#debugging) for redacted correlation/recovery.

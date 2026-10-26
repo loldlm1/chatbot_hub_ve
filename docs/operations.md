@@ -16,173 +16,164 @@ mix quality.agent
 `mix precommit`: format, warnings-as-errors compile, `deps.unlock --unused`, xref,
 module-size gate and tests. It may change `mix.lock`; review exact lock deltas.
 `mix quality.agent`: dependency audit, Sobelow, Credo, size, Dialyzer and Doctor in
-fail mode. Do not reduce thresholds or waive failures. Exact Dialyzer annotations
-in `.dialyzer_ignore.exs` retain two source-located Ecto.Multi opacity findings
-under Elixir1.19.6/OTP28.5.0.8; obsolete filters were removed after the
-upgrade and runtime retirement. `list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
-changes rather than broadening suppression.
+fail mode. Do not reduce thresholds or waive failures. The seven historical
+Dialyzer filters were removed with their obsolete source owners; `.dialyzer_ignore.exs` is empty. `list_unused_filters: true` still rejects
+stale filters. Do not introduce broad warning suppression.
 
-A PLT can retain paths to a removed toolchain despite matching version labels.
-In an owned disposable workspace, resolve the existing Mix archive directory before
-selecting a fresh private `MIX_HOME`; point `MIX_ARCHIVES` to that existing directory
-and rerun quality. Rebuild only that workspace's owned project PLT/hash files.
-Preserve shared and foreign caches. This isolates analysis storage without changing
-checks, thresholds or source annotations.
+Native and Docker builder versions are Elixir 1.19.6/OTP 28.5.0.8. The builder
+and runner retain Debian bookworm (`bookworm-20261020-slim`). The matching image
+with OTP 28.5 was unavailable; the published patch release is pinned consistently.
 
-`mix setup` creates/migrates the selected dev DB, initializes the owned database and builds
-assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
+`mix setup` fetches dependencies and creates/migrates the selected dev DB without
+legacy model/workflow seeds or browser assets. `mix test` creates/migrates its test DB. `mix ecto.reset` drops data:
 never use it against preserved data. For isolated checks, choose a unique absent
 `MIX_TEST_PARTITION`; the DB is `agentic_assistant_platform_ve_test<SUFFIX>`.
 Development `PGDATABASE` does not select test DB. Supply PG credentials privately.
 
-Compile/build required test assets once when missing (`MIX_ENV=test mix assets.build`).
-Assets use npm-managed Tailwind and esbuild aliases. Do not disable optimization
-or add alternate widget bundles as a runtime workaround.
+The backend no longer builds or serves browser assets. Retired widget/admin
+route tests are removed; retained account/token/audit/search/callback tests stay.
+Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention.
 
-New provider setup uses native Bandit HTTPS. Create an owned local CA and signed
-localhost certificate outside Git; keep keys private and browser trust scoped to
-the test context. Set `ASSISTANT_TLS_CERT`, `ASSISTANT_TLS_KEY`,
-`ASSISTANT_PUBLIC_ORIGIN=https://localhost:4443` and `PORT=4443` privately before
-starting Phoenix. These options apply after production defaults, disable HTTP,
-and set the exact LiveView origin. Outbound provider certificate verification
-stays enabled; a local CA never becomes a provider verification bypass.
-Container HTTPS health checks can use `ASSISTANT_TLS_CA` for this local CA only;
-it does not change the provider trust store.
+The commerce HTTP client explicitly disables redirects and library retries, so an
+upstream redirect cannot forward credentials/content to another path. Bypass uses
+Cowboy/Cowlib only in tests; its Cowlib override retains the reviewed upstream
+structured-header validation fix at `4401b858f2229abb3ea115c60924f6c77e5f8aa3`.
+The native regression checks CRLF/non-ASCII rejection. Git pins need separate
+source review; they are not covered by Hex version-range auditing.
 
-For a local official OpenAI sign-in, also set `ASSISTANT_OAUTH_LOOPBACK_PORT`
-to an unused local port (for example 1455). Its separate listener binds only
-127.0.0.1 and `/auth/callback`; it has no message routes or request-payload logger.
-The owner models panel checks that listener before generating a sign-in URL.
-Select the tenant/organization, connect and complete the official sign-in. The
-owner panel updates current-session progress automatically for up to five minutes;
-manual refresh resumes expired polling. Discover account models, choose a profile,
-select an advertised model and supported reasoning effort, save, then explicitly
-verify inference for each profile. Discovery and verification never queue another
-operation merely because the page polls. Unsupported tools/reasoning/context metadata fails closed. Discovery
-normalizes native reasoning-effort objects and explicit parallel-tool support;
-unknown capabilities, hidden models and unsupported transport efforts stay unavailable.
-Rediscovery preserves only unchanged exact selections and valid current proofs.
-Model selection and account connection remain pending until completed inference is verified.
-Use **Refresh OpenAI session** to request a one-shot background renewal, including
-before expiry. Progress is bound to the current owner session and exact credential
-version; page updates never renew or verify automatically. Successful renewal keeps
-the current catalog/choices but clears old proofs: explicitly verify storefront
-and admin again. Unknown, abandoned or expired rotating refreshes require sign-in;
-they never replay a potentially consumed refresh token. Expiry updates even on an
-idle panel; reconnect if the saved refresh grant is no longer accepted.
-Local real acceptance on 2026-10-24 completed exact storefront gpt-6-luna/low
-and admin gpt-6.1-sol/medium proofs through saved official OAuth. A real widget
-conversation used lexical catalog retrieval, live facts and one grounded product
-card; a native staff-authorized admin conversation read products using MCP.
-Native owner-requested renewal then completed fresh proofs for both exact profiles
-under the new credential version. Each proof recorded one actual completed OpenAI
-send; saved catalog and selections survived renewal. No commerce mutation or
-OpenRouter fallback was used. Credential rotation requires
-fresh proofs; expired credentials cannot send despite a historical proof.
-A Plus login alone does not establish hosted commercial eligibility.
+Hex reports Cloak AES-CTR [CVE-2026-95105](https://cna.erlef.org/cves/CVE-2026-95105.html)
+and Cloak.Ecto.PBKDF2 [CVE-2026-94206](https://cna.erlef.org/cves/CVE-2026-94206.html).
+This backend configures only authenticated AES-GCM, the CNA's CTR workaround,
+and uses no Cloak PBKDF2 fields. Existing credential regressions verify tampered
+ciphertext fails closed. These findings concern unused dependency features;
+preserve the current authenticated envelope and review applicability again before
+adding another cipher or password-derived field. No advisory suppression is added.
 
-The compatible dependency closure removes unused LangChain and replaces the two
-Cloak wrappers with the regression-tested native GCM boundary. Cowlib uses exact
-upstream security commit `4401b858f2229abb3ea115c60924f6c77e5f8aa3`; Git pins need
-separate source/regression review because the Hex dependency audit omits them.
+## Provider transport boundary
 
-Docker uses the pinned builder image and a bounded Hex package cache. An optional
-read-only `xla_cache` named build context can contain the matching public
-`xla-cache.tar.gz` dependency archive; it is never a credential or runtime file.
-Without that context, the upstream XLA download remains the default.
+`Providers.Model` implements BeamWeaver 1.0.0's native ChatModel contract through
+ReqLLM 1.29.0. The singular native assistant now adopts this seam.
+Models contain tenant/connection references; a trusted per-call resolver supplies
+credentials after ownership checks. ReqLLM dotenv loading is disabled. Invocation
+and streaming explicitly disable library retries and use a finite total timeout.
+The application guard supplies shared admission, deadlines, cancellation, fallback
+and durable accounting above this transport; BeamWeaver owns the tool loop.
 
-## Agent runtime validation
+OpenAI API-key calls explicitly select the Chat Completions wire protocol; Codex
+OAuth uses Responses. `vendor/req_llm` is an explicitly approved local runtime
+projection of Hex 1.29.0, with upstream license, package checksums and per-file
+hashes in `vendor/req_llm.provenance.json`. Its privacy patches remove raw exception
+terms and untrusted usage/detail fields before telemetry emission; known numeric
+counts and HTTP status remain. It also reuses the resolved Codex model during
+encoding and contains malformed decoder failures. `mix deps.get` selects this
+source in local builds and Docker; no mutation of installed package caches is
+required. Replace the patches with a verified official release when available.
+Logger filtering complements these source patches and does not sanitize telemetry.
 
-The compatibility foundation was validated locally on 2026-10-23:
+An additional narrow ReqLLM adaptation runs the trusted generation/deadline/
+cancellation guard inside its supervised streaming task immediately before each
+native Finch dispatch, after pool setup. Construction-time checks alone leave an
+asynchronous gap. A barrier fixture advances the generation during that gap and
+verifies zero HTTP requests. No automatic retry is enabled by this adaptation.
 
-- Elixir1.19.6/OTP28.5.0.8: `mix precommit` passed 1,547 tests; all six
-  `mix quality.agent` gates passed without weakened thresholds.
-- Real BeamWeaver execution covered incremental tools, cancellation, portable
-  compaction and checkpoint serialization followed by restored tool execution.
-  The later durable increment supplies shared scheduling and fencing.
-- Native production assets/release, the pinned Docker build and TypeScript passed.
-  Chromium desktop, 390px mobile and keyboard checks passed over native HTTPS,
-  including model denial, disconnect and secret-free remount. Outbound certificate
-  verification remained enabled; no remote service was deployed.
-- Initial synthetic acceptance left live OAuth pending; the later real local
-  acceptance above now proves only the named exact account/profile calls.
-  These are historical foundation checks, not proof of live provider access.
+`vendor/finch` pins the 26-file runtime source projection of Finch 0.24.0. Its
+provenance file records upstream/package/local hashes and two adaptations:
+closed telemetry projection and an opt-in response-header arrival observer. Metadata is projected before emission: no request/response structures,
+headers, bodies, accumulators, raw errors or stack traces. Native event names,
+numeric timing/status and span identity remain. HTTP/1 and HTTP/2 fixtures cover
+normal/streaming failure and exception propagation; Logger filtering also covers
+Req/Finch/Mint reports. These patches preserve wire payloads. The header observer records bounded cooldown
+facts before a stalled/failing body can hide Retry-After.
 
-The additive replacement runtime is disabled by default. Its execution queues
-separate root runs, bounded children and recovery maintenance. A 15-second lease
-is renewed every five seconds; stale workers cannot commit output, and recovery
-does not erase in-flight provider liabilities. Root limits are 50 storefront plus
-five admin across the platform, with five storefront/one admin per tenant and
-one active run per conversation. These are execution limits, not account counts
-or provider entitlements. Storefront/admin roots allow six/24 actual provider
-calls, eight/40 tools and zero/two read-only children respectively.
+OAuth calls supply `auth_mode: :oauth`, an access token and account identity
+directly. This bypasses ReqLLM's file-managed OAuth refresh. Stock file refresh
+persists plaintext JSON and is unsuitable for application credentials. The
+released `ReqLLM.Providers.OpenAICodex.refresh_oauth_credentials/2` callback can
+refresh supplied credentials without writing a file; encrypted persistence,
+concurrency control and explicit refresh retry accounting must wrap it. Preserve
+the original credential source until encrypted import or authorized reconnect,
+decryption and real refresh have been verified. Never copy personal CLI auth into
+a second refresh authority or into disposable task artifacts.
 
-For the explicit two-node regression, select the owned
-`agentic_assistant_platform_ve_test_codex_agent_cluster` database through
-`AGENT_RUNTIME_CLUSTER_TEST_DATABASE_NAME` before startup, then run
-`mix test test/agentic_assistant_platform_ve/agent_runtime/cluster_recovery_test.exs test/agentic_assistant_platform_ve/agent_runtime/provider_recovery_test.exs test/agentic_assistant_platform_ve/agent_runtime/lease_concurrency_test.exs test/agentic_assistant_platform_ve/agent_runtime/inference/financial_concurrency_test.exs --include agent_cluster`.
-This selects a normal connection pool; ordinary tests retain SQL Sandbox and
-exclude the cluster cohort. Use at least three online schedulers so the pool can
-hold five independent race connections plus its coordinator. Stop only owned
-peers/workers and clean exact synthetic IDs after the cohort.
+Raw provider-library diagnostics are replaced before Logger handlers receive
+them. Raw BeamWeaver tracing is rejected by the model facade and disabled before native
+agent/model/tool capture, including inherited trace context. A Noop exporter still activates raw capture.
+OAuth's Codex adapter strips output-token limits: callers must bound stream size,
+deadlines and persistence, including summary calls, and measure live behavior.
+Provider quota/reset support is unavailable through this selected ReqLLM route.
+The [documented account interface](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+belongs to a separate app-server runtime, which is not adopted. The pure quota
+observation parser preserves variable windows, multiple buckets and authoritative
+reset-credit counts; it performs no request and cannot enable runtime capability.
+No reset credit is consumed. Offline fixtures do not prove live OAuth,
+refresh, provider spending or inference quality.
 
-The owner provider panel exposes the tenant fallback toggle and current UTC
-allowance status. Pricing qualifications are server-owned and empty by default:
-catalog averages do not establish a maximum charge. Unknown charges remain held;
-generation reconciliation has bounded retries and never changes accounts. A
-reauthorization error or missing generation ID requires investigation, not a
-refund. Conflicting generation identity and violated pricing bounds keep further
-fallback disabled even after toggling the feature. Preserve the ledger and its
-originating credential evidence when draining or rolling back this increment.
-Set `WIDGET_TRUSTED_PROXY_CIDRS` only for known infrastructure; the default trusts
-the socket peer. Shared abuse-counter pruning is bounded and runs independently
-of replacement-runtime admission.
+## Provider connection onboarding
 
-The durable foundation passed 1,600 tests and all six quality gates locally on
-2026-10-23. A separate two-node recovery test and five-connection PostgreSQL race
-passed: one reservation won the final USD 1. All five additive migrations passed
-rollback/re-migration against empty owned runtime storage. Assets/release and
-TypeScript passed. Native HTTPS Chromium covered owner toggling, persisted
-remount, revoked-session denial, keyboard use and 390px layout with no page
-errors. These checks use synthetic fixtures; see the later bounded real acceptance above.
+Use `mix providers.connect` and `mix assistant.status` as shown in README. These
+are privileged local operations without HTTP callers. Choose the tenant explicitly
+and reload its active scope. The actual running Vault cipher must use a persistent
+non-default key. Keep the matching key/database recovery outside Git and disposable
+task storage. A changed process environment after boot does not change the cipher.
 
-The native store cutover passed locally on 2026-10-23: `mix precommit`
-reported 726 tests, zero failures and two deliberate cluster exclusions; all six
-`mix quality.agent` gates passed without weakened thresholds. The separate
-recovery/accounting cohort passed on two BEAM nodes. TypeScript, production
-assets and the native release passed.
+Import files must be regular, owner-private, bounded to 64 KiB, outside the actual
+checkout, with an owned private parent and no symlink ancestors. Default JSON is
+an object with `tenant_public_id` and `credentials`; API-key credentials contain
+only `api_key`, OAuth contains `access_token`, `refresh_token`, `account_id` and
+ISO8601 `expires_at`. Native `auth.json` imports require `--format codex
+--dedicated-source`; use an isolated one-off official login into owned private
+storage, never an active personal CLI credential file. The native account and
+token claims must agree. Decoded claims bind the expected account; only a
+successful upstream refresh establishes verified provider identity.
 
-A fresh owned database passed all ten cutover migrations, rollback and
-re-migration. Restored columns, constraints and indexes match the prior schema;
-retirement refuses executing legacy jobs and removes only the five retired
-worker identities after cancellation. Eighteen obsolete assistant tables are
-retired without `CASCADE`; historical migration bytes remain unchanged. Rollback
-restores empty schema, not removed development rows or jobs. Preserve unresolved
-financial liabilities and use the matched code/schema rollback point.
+OAuth import remains `verification_required` until refresh succeeds. It schedules
+no background work before verification and cannot supply inference credentials.
+Keep the source on failure. After successful rotation, verify encrypted decryption
+and safe status, then stop the one-off login utility and retire only its owned
+plaintext authority. Preserve the latest encrypted generation and key; never put
+an old refresh token back over a newer one. API projects cannot be proven distinct
+merely by comparing different key strings; there is no shared-account feature.
 
-Native HTTPS Chromium covered widget loading, an actual synthetic native run,
-SSE completion, cancellation, redacted snapshot restore, 390px layout, keyboard,
-teardown and scoped owner diagnostics with zero page errors. Synthetic readiness
-was disabled and its widget key revoked afterward. This does not prove real
-OAuth inference or the later admin/retention/capacity increments. Debug-log
-regressions cover native widget persistence and both public search aliases.
+Normal verified refresh uses the released callback with retries/redirects disabled,
+a 10-second maximum HTTP deadline beneath a 30-second lease, a 64-KiB response
+collection limit before decoding, and a 60-second scheduling margin. Compression
+stays off; unsolicited encoded responses are uncertain. Concurrent jobs/turns use
+the same committed lease. Only the current generation/lease can persist rotation
+and atomically schedule its successor. Known non-dispatch restores usability;
+invalid grant requires reconnect; ambiguous sends/crashes/failed persistence fence
+the old token. Recovery jobs or normal demand fence an expired lease without
+dispatching it again. Jobs carry tenant/connection IDs and generation only.
+
+Safe status exposes connection mode/state/expiry/error, never credentials or raw
+provider errors. `--reconnect <connection-id>` replaces the same tenant-owned
+authority and invalidates old generations. Stop refresh producers before source/DB
+rollback, preserve the latest credential state and reconnect when required. Git
+rollback cannot undo an upstream token rotation.
+
+The current OAuth compatibility route is for local verification. Official guidance
+distinguishes local applications from commercial/hosted integrations, for which
+[Sign in with ChatGPT](https://developers.openai.com/siwc) has its own access and
+client-registration requirements. No hosted integration, registration or deployment
+is established by this local implementation.
 
 ## Project agent and visual review checks
 
 Project roles and skill routing live in [AGENTS.md](../AGENTS.md#specialists-and-committed-guidance).
 Use `ve_phoenix_researcher` for domain evidence, `ve_widget_typescript` for widget
-runtime concerns, `ve_web_frontend` for design/UX and assigned UI implementation, and
+runtime concerns, `ve_web_frontend` for design/UX and assigned UI, and
 `ve_platform_reviewer` for independent review of any assigned helper output and
-the main implementation. Main owns decisions/config/engine/browser/state/release
-and accepts the frontend handback. Planning and three advisors remain read-only;
-at most two helpers run concurrently. Global generic roles remain separate;
-task labels alone do not select the profile.
+the main implementation. Planning and three advisors remain read-only; frontend
+may edit exact assigned authorized UI. Main owns backend/configuration, engine,
+browser/state, integration and acceptance; at most two helpers run concurrently.
+No new frontend work follows from profile availability. Global generic roles remain separate; task labels alone
+do not select the profile.
 
 After profile changes, use a fresh native client/thread and verify discovery from
 both the Git root and a nested directory such as `assets/`. Each profile resolves
 `git rev-parse --show-toplevel` before reading project-relative documents/skills.
 Record native role/model/effort metadata and actual committed SKILL.md reads;
-exercise both frontend specialists from nested cwd. Config parsing, a helper's
+exercise frontend and widget specialists from nested cwd. Changed profile files
+need fresh native discovery; parsing alone does not prove activation. Config parsing, a helper's
 self-report or a daemon-wide agent list cannot replace this evidence. A missing
 role or stale tool roster needs a fresh supported client/reload, not a silent
 generic-role substitution. Provider and permissions remain inherited.
@@ -191,9 +182,9 @@ For an authorized visual change:
 
 1. Frontend proposes coherent directions/references and explains the human task,
    typography, palette, hierarchy, composition and motion tradeoffs. Main resolves
-   required design choices and assigns exact UI source/assets/tests. Frontend
-   implements within that scope and returns its diff/checks; main reviews and
-   accepts the handback. Technical correctness and aesthetic quality both matter.
+   required design choices and assigns exact UI files; main owns engine/browser
+   orchestration, configuration and final acceptance. Technical correctness and
+   aesthetic quality both matter.
 2. Main runs the applicable native checks, then captures the real local UI using
    existing Playwright and safe fixture data. Select relevant desktop/tablet/phone
    and loading/empty/error states; compare before/after when available. Save images
@@ -203,108 +194,117 @@ For an authorized visual change:
    naming each image actually inspected and its viewport/state. Findings cite
    visible observations and distinguish aesthetic judgment from observed usability.
    Image filenames, summaries and passing tests do not prove image inspection.
-4. Main reconciles findings, assigns corrections and reruns invalidated checks/captures.
+4. Main reconciles findings, makes changes and reruns invalidated checks/captures.
    Add keyboard/focus, semantic/accessibility and interaction evidence as needed;
    screenshots cannot establish those behaviors or real-human comprehension.
 
 Use bounded evidence and the [debugging protocol](#debugging). Avoid credentials,
 private transcripts/prompts, raw provider/tool bodies and sensitive UI state in
-captures. A logged-out `/admin/login` GET in a fresh context can demonstrate the
-capture/image-inspection route without owner or tenant fixtures; it does not
-validate other application surfaces or a design improvement. Check the configured
-browser executable before capture: an installed Playwright package does not prove
-its matching browser is present. Report missing runtime/browser/image access and
-leave the affected acceptance incomplete rather than inventing visual results.
-No new service, browser installation, dependency or redesign follows implicitly.
+captures. Retired `/admin` pages cannot supply current browser evidence. Native
+browser transport QA for this headless backend belongs to the durable chat sprint;
+it must exercise authorization, CORS and streaming behavior with safe data.
+Screenshots of JSON do not establish those properties. Historical `.qa/web`
+scripts target removed surfaces and are disconnected, not current QA commands.
 
 ## Onboarding and derived catalog
 
-1. Create/update the internal owner with privately supplied `ADMIN_EMAIL` and
-   `ADMIN_PASSWORD` via `mix accounts.create_operator`. It enforces owner role,
-   rejects role overrides and preserves status unless explicitly changed.
-2. Create the active tenant and its active commerce connection in `/admin`.
-   Use exact source/store identity, encrypted bearer and a reachable scoped Rails
-   base URL. Legacy `runtime_env_var` references resolve only on the server.
-3. Set `metadata.public_storefront_base_url` to the actual Next origin/base path.
-   Never publish product URLs pointing to the internal Rails commerce interface.
-4. Enqueue catalog sync in the tenant integration UI; inspect completed page count,
-   status and product/chunk state. Never infer successful full completion from an
-   enqueued job or a first page. Failed partial sync cannot delete unseen products.
-5. Create separate catalog-read/events keys with minimal scopes. Supply search
-   URL/token only to the Next server. Rails callback preferences point to Phoenix
-   with exact `source_store_id`; its event token uses a private server env reference.
-6. Widget enablement is separate: allowed parent origin, low-privilege widget key,
-   install snippet and exact native profile proof. Search success is not chat
-   readiness. Raw keys are shown once; rotate/revoke through owned admin controls.
+1. Select an absent owned development DB and stable private Vault/digest keys;
+   run migrations. Never reset the preserved original DB.
+2. For synthetic QA, create an owned private directory (`0700`) outside the
+   checkout and use `mix assistant.bootstrap` as shown in [README](../README.md).
+   It creates a tenant, allowed origin and narrowly scoped digest keys through
+   the retained contexts, with an exclusive `0600` one-time handoff. Existing
+   files and duplicate QA identities are refused without rotation. No raw key is
+   printed, stored in tenant settings, or recoverable from its digest.
+3. `--sample-product` creates only a disabled credential-free synthetic commerce
+   connection and lexical product chunks. It enqueues no embedding/sync job and
+   calls no external service. It is distinct from a real Rails connection.
+4. Real commerce setup uses scoped `Tenants`, `ApiKeys` and `Ecommerce` operations.
+   Require an active connection, exact source/store identity, encrypted bearer
+   and `metadata.public_storefront_base_url` pointing to Next. There is no general
+   management REST endpoint or replacement admin UI.
+5. Next receives only `integration:catalog:read`; Rails callbacks receive a
+   separate `integration:catalog:events` key. Catalog sync runs through Oban.
+   Verify full page completion before missing-product deletion. Failed partial
+   feeds cannot delete unseen products or affect another tenant/connection.
 
-Bounded retrieval inspection:
+Seeding is empty, including release seed operations. The old workflow/memory/model
+catalog imports, exclusive workers, queues, cron producers and global fixture
+imports are retired. Keep catalog, embeddings, provider refresh, usage and their
+six current recovery/retention/rollup cron entries. Chat is enabled after durable
+transport verification; no legacy jobs are imported or drained. The one-minute
+recovery job settles interrupted attempts without automatic upstream replay.
+Retention and safe accounting pruning accept a valid explicit tenant scope or the
+trusted global cron; malformed explicit scope fails before any mutation.
+The original pre-conversion QA database stays matched to the pre-sprint source.
 
-```sh
-mix rag.reindex_chunks --tenant-public-id <tenant-public-id> --dry-run
+The terminal migration preserves historical migration bytes and drops 37 obsolete
+control-plane tables in explicit FK order without CASCADE. It refuses organization-
+owned/null-tenant retained rows rather than inventing tenant mappings. Verify every
+historical migration through terminal cleanup against a second absent owned target,
+then bootstrap and inspect tables/constraints and retained contracts. Source and DB
+rollback are a matched pair; the terminal cleanup deliberately has no down rebuild.
+
+## Disconnected frontend inputs
+
+The following exact tracked files are preserved byte-for-byte and are not built,
+served or invoked by backend QA. Their frontend exit condition is an authorized
+frontend plan that adopts the verified v2 contract or deliberately retires them.
+They retain historical references to removed LiveView/HTML packages/endpoints;
+no current build/test compatibility is promised.
+
+```text
+.qa/web/package-lock.json
+.qa/web/package.json
+.qa/web/playwright.config.ts
+.qa/web/support/admin_phase_51_local.exs
+.qa/web/support/admin_phase_54_local.exs
+.qa/web/support/admin_phase_65_local.exs
+.qa/web/support/admin_phase_66_local.exs
+.qa/web/support/admin_phase_68_local.exs
+.qa/web/tests/admin-attempt-audit.spec.mjs
+.qa/web/tests/admin-chat-audit.spec.mjs
+.qa/web/tests/admin-economics.spec.mjs
+.qa/web/tests/admin-evidence-tools.spec.mjs
+.qa/web/tests/admin-llm-routing.spec.mjs
+.qa/web/tests/admin-openrouter-models.spec.mjs
+.qa/web/tests/admin-organizations.spec.mjs
+.qa/web/tests/admin-phase-51-accessibility.spec.mjs
+.qa/web/tests/admin-phase-51-baseline.spec.mjs
+.qa/web/tests/admin-phase-51-responsive.spec.mjs
+.qa/web/tests/admin-phase-66-workflow-gates.spec.mjs
+.qa/web/tests/admin-phase-68-canary-readiness.spec.mjs
+.qa/web/tests/admin-staging-correlation.spec.mjs
+.qa/web/tests/admin-tenant-expertise.spec.mjs
+.qa/web/tests/admin-workflow-simulation.spec.mjs
+.qa/web/tests/organization-widget.spec.mjs
+.qa/web/tests/phase-56-organization-rag.spec.mjs
+.qa/web/tests/phase-56-widget-rag.spec.mjs
+.qa/web/tests/staging-widget.spec.mjs
+.qa/web/tests/widget-live-workflow.spec.ts
+.qa/web/tests/widget-retry-state.spec.ts
+.qa/web/tests/widget-sprint-7.spec.ts
+.qa/web/tests/widget-tool-activity.spec.mjs
+assets/css/app.css
+assets/css/widget.css
+assets/js/app.js
+assets/js/widget_frame.ts
+assets/js/widget_frame/dom.ts
+assets/js/widget_frame/errors.ts
+assets/js/widget_frame/retry_state.ts
+assets/js/widget_frame/storage.ts
+assets/js/widget_frame/types.ts
+assets/js/widget_loader.ts
+assets/js/widget_loader/protocol.ts
+assets/js/widget_loader/types.ts
+assets/package-lock.json
+assets/package.json
+assets/tsconfig.json
+assets/vendor/daisyui-theme.js
+assets/vendor/daisyui.js
+assets/vendor/heroicons.js
+assets/vendor/topbar.js
 ```
-
-Omitting reindex `--dry-run` enqueues mutation of derived state. Real inference
-and Bumblebee/model downloads require deliberate configuration/cost scope.
-Durable work belongs in Oban; inspect scoped owned jobs and bounded retry reasons.
-Chat/raw-memory/retrieval pruning and the hourly runtime content pruner enforce
-source-bound content deadlines. Usage, integration, accepted safe memory and
-content-free action/financial audit retain their separate policies.
-
-## Native agent operations
-
-Use `/admin/runtime/models` for scoped provider connections and exact model/
-reasoning proof. Account registration, model discovery and completed inference
-are different states. Unverified connections stay unavailable. The application
-kill switch is `:agent_runtime, enabled: false`; no builder assignment or old
-workflow/bootstrap/model-probe task is required or supported.
-
-Native conversation/turn diagnostics show safe runs, actual sends and coverage.
-Unknown provider cost is unavailable, never zero. Usage projection retries cannot
-undo a financial settlement; inspect native reservations for billing truth.
-Cancellation and retry retain generation fencing. Recover only owned work;
-never erase unknown liabilities or replay a send to repair a missing result.
-
-The storefront, admin and background memory paths use BeamWeaver/ReqLLM. Native
-admin delegation, planning, read-only children, exact approvals and receipt-based
-reconciliation are implemented. The private admin frame and `/admin/agent-runs`
-monitor show bounded first-party traces, with content only on explicit expansion.
-Native merchant access requires current staff trace permission and exact store
-binding. The hourly `PruneAgentTraceContentWorker` removes expired checkpoint,
-pending-write, tool/trace, approval and child bodies while preserving unknown
-holds; chat/raw-memory/retrieval workers cover their own copies. Deadlines are at
-most 30 days and cannot be renewed by copying. Read guards apply before cleanup.
-
-Local trace/retention validation passed 782 native tests and all six quality
-checks, plus three migration up/down/reapply checks with exact schema rollback.
-Nine pinned-certificate Chromium checks cover the served frame/widget on desktop,
-390px and keyboard paths. Private frame APIs were synthetic in that browser
-cohort; native cross-service MCP evidence is separate. The subsequent native
-Rails dashboard increment passed its full 951-test suite, native per-staff consent,
-qualified single-use writes and receipt reconciliation over local HTTPS. Nine
-bounded browser cases cover store switching, logout, revocation, trace denial and
-synthetic provider limits/fallback. These establish local integration behavior.
-
-On 2026-10-24, the isolated synthetic capacity cohort completed 25 waves / 1,375
-roots in 610.7 seconds across two BEAM nodes, with all 50 storefront/five admin
-roots observed active together. Admission-to-first-event p50/p95 was 0.53/1.31s;
-enqueue-to-admission p95 was 7.64s and enqueue-to-first-event p95 was 8.04s.
-Throughput was 135.1 roots/minute; maximum sampled peer memory was 177.1 MB and
-peer database round-trip p95 was 3.38ms. Each peer used eight database
-connections and two schedulers. The controlled runner honored native worker
-snoozes; it does not establish native scheduler throughput or external inference
-capacity. Separate native Oban/node-loss tests cover recovery and unknown funded
-dispatches, preserving their financial holds while reclaiming provider slots.
-
-Final local checks passed: `mix precommit` reported 774 tests, zero failures and
-31 explicit cluster/capacity exclusions; the separate distributed cohort passed
-29 tests, and all six quality gates passed. TypeScript, development/production
-assets and the assembled release passed. A fresh owned database applied all 96
-migrations; native HTTPS health and the public widget asset passed certificate
-verification. Five final native admin browser cases and four desktop/phone
-economics/quota checks passed. Seven applied Rails operations matched exactly
-seven native Phoenix receipts, with no active roots or unsettled fallback holds.
-At that historical checkpoint, live OpenAI OAuth proof remained pending under the user's sequencing
-amendment; unverified connections stay disabled.
 
 ## Debugging
 
@@ -321,11 +321,7 @@ Safe fields: service/environment/release, request ID, validated debug ID, safe
 public tenant/chat/turn/retrieval IDs, sanitized method/path/status, duration and
 bounded error class. No raw credentials/cookies/auth headers/passwords/customer
 messages/transcripts/prompts/provider/tool/webhook payloads, full bodies or signed
-blob/document URLs. Scrub values before writing evidence, not after sharing it. Raw SQL parameter
-logging is disabled in every environment; connection-error details remain sanitized.
-Phoenix also filters message, search, prompt, tool and context fields when request
-debug logging is enabled. Use scoped content-free telemetry and retained diagnostics
-for investigation.
+blob/document URLs. Scrub values before writing evidence, not after sharing it.
 
 For an owned private debug bundle, record format, UTC window, local origins,
 commits/commands, line bounds and capture status in `manifest.json`; inspect it
@@ -377,6 +373,136 @@ needed bounded 90-second navigation allowances. Existing Next cacheComponents
 runtime-data/prerender and logo aspect warnings remain. No checkout, payment,
 PDF issuance, real model/provider trial or production proof was part of this work.
 
+## Durable transport acceptance — 2026-10-26
+
+The v2 adapters passed focused lifecycle, replay, expiry, scope, CORS and privacy
+checks. A native HTTP/2 slow-reader test verified that the independent 30-second
+subscriber lease terminates a blocked request, reclaims its permit and leaves the
+durable turn running. No transport timeout was weakened for that test.
+
+Chromium 151 exercised the actual local API from an ephemeral allowed-origin page:
+creation, idempotent acceptance, committed deltas, disconnect/reconnect with a
+cursor, one completed terminal, explicit cancellation and one cancelled terminal.
+Wrong capabilities were denied, auth and parser errors (400/413/415) were readable from the allowed origin,
+and an unconfigured origin was blocked. Final subscriber permits and provider
+request count were zero. These were synthetic durable event fixtures with the
+inference queue deliberately paused, proving transport only. Genuine provider and
+semantic-model evidence is recorded separately below.
+
+A second absent owned database passed all 81 historical/current migrations, the
+new additive migration's down/up path, capability ownership, durable cancellation
+replay and orphan-accounting repair. It contained no provider credential or real
+provider request. Short-lived detail pruning drains dependent events before
+parent deletion; scoped continuation jobs drain additional bounded batches.
+
+The native HTTP boundary projects telemetry before emission and contains parser,
+router and closed-wire errors before Phoenix can capture a raw connection. The
+pinned Bandit 1.13.1 and ThousandIsland 1.6.0 runtime projections each adapt only
+their telemetry emitter. Upstream/package/per-file hashes, licenses and exact
+changes are in [Bandit provenance](../vendor/bandit.provenance.json) and
+[ThousandIsland provenance](../vendor/thousand_island.provenance.json). HTTP/1,
+HTTP/2, malformed/oversized body and exception fixtures preserve wire behavior
+while excluding raw connections, headers, bytes and errors. These adaptations
+complement the provider/Finch/BeamWeaver privacy seams and Logger filter.
+
+For later manual QA, use the persistent private environment and scoped bootstrap
+handoff described above. Keep capabilities out of URLs/logs and use header-capable
+fetch streaming. An unprovisioned provider returns bounded unavailable; setup is
+never implicit. A new frontend plan starts with the
+[v2 contract](ecommerce-integration-contract.md#v2-chat-http-contract), domain map
+and same-service owner intake. It owns admin CRUD/auth presentation, embedding,
+bubble/iframe design and adopting or retiring the frozen browser inputs.
+
+## Live provider and local model acceptance
+
+The full synthetic live matrix passed on 2026-10-26 through the actual v2 HTTP/SSE
+contract and durable native execution path. Its evidence is bounded to this local
+setup; it does not establish deployment or a replacement browser interface.
+The run verified two concurrent OAuth turns using selected and provider-reported
+`gpt-6.1-sol`, both read-only product tools and exact catalog/null/false facts;
+a real native summary retained the latest correction. One forced normal refresh
+persisted the latest encrypted generation. Actual OAuth streaming cancellation
+left exactly one cancelled terminal and no accepted late assistant reply.
+An injected primary failure made one genuine OpenRouter answer when enabled and
+zero paid wires when disabled. Wrong tenant/session/key and invalid origin denied
+access and mutation with zero inference. Quota windows/reset remain unavailable.
+Pinned MiniLM produced three real 384-dimensional chunks and vector/hybrid query
+retrieval; public lexical search kept query embeddings disabled.
+
+Across attempts, the immutable acceptance ledger records two paid requests,
+US$0.0000983 provider-reported total, US$0.20 cumulative conservative commitments,
+zero unresolved charges and a US$1.00 cap. OAuth cost is unknown, not zero.
+Preserve those rows, the latest encrypted OAuth state and private recovery keys;
+older pre-refresh backups cannot restore current rotating authority.
+
+Chromium 151 independently verified the final HTTP transport using synthetic durable
+events with all background queues paused: graceful EOF at 29.2 seconds left the turn
+running, cursor reconnect replayed without regeneration, and explicit cancellation
+produced one terminal. Origin/capability denials and readable auth/parser errors
+(400/415/413) passed. The check added zero provider requests and ended with zero
+subscriber permits; its owned browser/listeners were closed. This transport fixture
+is separate from the genuine provider matrix above.
+
+Six-sprint offline acceptance passed 510 tests and all six quality gates, including
+Dialyzer with zero errors, skipped warnings or unused filters. The production
+warnings-as-errors compile and local release packaging passed without starting
+inference. A fresh owned database applied all 83 migrations, rolled back and
+reapplied the newest two, then passed capability isolation, durable cancellation
+replay and orphan accounting with zero real provider requests. All 96 protected
+input hashes, 76 historical migration files and 50 frozen frontend files remain
+unchanged; all 891 vendored file hashes match their provenance. Thirteen inherited
+whitespace locations remain in four files identical to pinned upstream bytes;
+first-party whitespace checks pass.
+
+Use only an owned synthetic bootstrap tenant, a verified encrypted OAuth primary and
+an encrypted OpenRouter fallback matching the pinned model below. Load the persistent
+private environment before starting Mix; never put credentials in arguments or URLs.
+
+```sh
+mix assistant.verify_live --tenant-public-id <public-id> --primary oauth --fallback openrouter --openrouter-budget-usd 1.00 --acceptance-id <stable-id> --handoff /private/owned-directory/qa-handoff.json
+```
+
+The task starts a loopback endpoint (default `http://127.0.0.1:4107`), verifies the
+private widget handoff, pauses its native chat queue and verifies restricted logging.
+It owns and cleans up its durable turns, including task-admission failure. `--case`
+can select `semantic`, `refresh`, `oauth`, `summary`, `fallback`, `cancel`, `boundaries`
+or `quota`; a subset never proves the matrix. Ordinary offline tests exclude `:live`.
+
+Reuse the same acceptance ID and tenant on every retry/process. The pinned model is
+`qwen/qwen3-30b-a3b-instruct-2507`, route `nebius/fp8`, provider fallback disabled,
+required parameters and maximum prices US$0.10/0.30 per million input/output tokens.
+The [official endpoint](https://openrouter.ai/api/v1/models/qwen/qwen3-30b-a3b-instruct-2507/endpoints)
+sets the verified ceilings used to reserve US$0.10 per actual paid wire. Reservations
+are cumulative, never refunded, and at most US$1.00. Unknown cost retains its commitment
+and blocks further paid requests. Real summary/overflow/fallback dispatches use the
+same guard; there are no automatic top-ups or hidden inference retries. Policy hashes
+use deterministic encoding on pinned OTP28. Preserve the ledger across pruning/recovery.
+
+This acceptance tenant stays fenced after the task exits. Its ordinary workers snooze
+before claim; use the trusted opt-in runner for its inference. Deleting its ledger
+would lose cumulative spending authority. Normal tenants use the ordinary worker path.
+Fallback returns to its original enabled state after the task; initial setup is disabled.
+
+For local semantic acceptance, explicitly set `RAG_EMBEDDING_PROVIDER=bumblebee`,
+`RAG_BUMBLEBEE_ENABLED=true`, model `sentence-transformers/all-MiniLM-L6-v2`,
+`RAG_BUMBLEBEE_REVISION=1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, and an owned
+`RAG_BUMBLEBEE_CACHE_DIR`. After fetching this revision, `RAG_BUMBLEBEE_OFFLINE=true`
+uses the recorded cache. Keep cache file hashes/revision privately beside reusable QA
+resources. The explicit runner allows a 180-second cold warmup/query check; ordinary
+embedding/provider deadlines remain bounded. It requires real serving, 384-dimensional
+vectors, owned ready chunks and actual vector/hybrid retrieval. Lexical public search
+continues with query embeddings and LLM calls disabled.
+
+This AMD workstation uses `TENSORFLOW_USE_CUSTOM_CONTRACTION_KERNEL=false` to select
+the Eigen contraction kernel: native debugging found a oneDNN/Xbyak CPUID cache-discovery
+division fault. The pinned model produced real 384-dimensional vectors offline after
+that environment repair. Model/compiler/dependency pins are preserved. This small
+synthetic check is not a retrieval-quality or performance benchmark.
+
+OpenAI API-key live proof needs a private key and a separately explicit paid budget;
+its present evidence is isolated native HTTP fixtures. Quota/reset is explicitly
+unavailable on the selected transport. No credit reset is exercised.
+
 ## Recovery and infrastructure
 
 Keep a matched verified set: Git/lockfiles, PostgreSQL backup, media storage,
@@ -389,75 +515,25 @@ recovery material.
 Restore only into absent owned local database/storage names. Verify targets,
 counts/schema/sequences, representative data/media hashes, owner isolation and
 decryption before use; never reset preserved data/workers or replay financial
-issuance. Rebuildable catalog is distinct from irreplaceable native financial/account/
+issuance. Rebuildable catalog is distinct from irreplaceable provider/account/
 audit state. Application image/Git rollback cannot reverse database migration.
+Retired workflow artifacts do not provide a recovery execution path. Stop new
+intake and owned producers before a matched source/database restore; preserve
+accepted outcomes and never replay potentially billed turns automatically.
+Bootstrap is explicit and nondestructive, with no startup activation.
 
-Stop admission and owned jobs before reverting code/schema. The legacy-retirement
-migration removes only named obsolete assistant tables and their three surviving
-attachments, and refuses executing legacy jobs. Its rollback restores empty
-schema, not deleted development rows/jobs. Preserve native billing holds and
-originating credentials. Native profile/version compatibility and current lease
-fences control checkpoint recovery; there is no static fallback or implicit seed
-activation. Bootstrap remains explicit and never provisions inference credentials.
+Git integration preserves both the completed headless refactor and the superseded
+alternate runtime in history. The executable tree uses the backend's 83-migration
+chain; the other branch's 21 runtime/admin/MCP migrations are not combined with it.
+No historical migration in the selected chain is rewritten. A database created
+by the alternate runtime has no automatic upgrade path to this backend: keep its
+matched code, database and credentials unchanged until a separately reviewed
+transition is authorized. Git publication alone does not authorize migration,
+reset, credential import or data deletion.
 
 No staging or production VPS is currently defined. Future deployment needs its
 own infrastructure/domain/TLS, environment-specific secrets, matched backups,
 release/DB rollback, scoped smoke/observation and authorization. Old phase host
 addresses, model experiments and staging receipts do not establish current
-readiness. Live commercial/provider activation, hosting rollout, RAG redesign and Flutter
-remain separate future work.
-
-## Admin unknown-effect recovery
-
-1. Stop new writes for the affected conversation. Keep the root and its effect
-   ledger intact, including during logout, integration rotation and code rollback.
-2. Reconnect through current Rails staff authentication for the same store.
-   Native operation permissions are required; platform owner or trace visibility
-   alone cannot reconcile commerce effects.
-3. Request the scoped effect reconciliation endpoint. Phoenix queries only the
-   fixed native operation-receipt route, under the current staff delegation.
-   `previewed`, `approved`, `executing`, missing receipts and transport failures
-   leave the hold unresolved. Never retry the original tool to discover its result.
-4. An exact native `applied` or `confirmed_not_applied` receipt settles the ledger
-   and ends the old run, releasing its conversation. A new action requires fresh
-   resource state and a new explicit approval. A Git revert does not undo a write.
-
-Session/approval transport regressions use the normal admin test cohort. The
-independent callback/revocation race requires the separately owned regular-pool
-cluster database and `admin/session_race_test.exs --include agent_cluster`.
-No local synthetic result proves eligible OpenAI OAuth inference, commercial
-permission, external model throughput or production infrastructure readiness.
-
-For the pinned Spree rc4 native client, register an expansion-closed scope set
-(`Spree.permissions.expand_keys(scopes)`) so implied read permissions pass native
-consent validation. Qualified stock-label discovery requires native `write_stock`,
-while the actual settings change also requires `write_settings`; disclose both
-in native consent. `write_stock` is an additional OAuth capability, not an alias
-for settings. Phoenix still exposes only the qualified label write. Unsupported
-client scopes fail closed; never widen a staff role to make consent succeed.
-
-## Project frontend contract
-
-- Select `ve_web_frontend` for substantial project UI consultation and assigned implementation.
-  It adapts the personal `frontend` contract (gpt-6.1-sol/xhigh) with local context.
-  Baseline SHA-256: `f6d938d66a473ea20c9b8b8e48a9c0fa632a63b761a839128a659c6b347cd40d`.
-  Local profiles are standalone; compare this baseline deliberately after global
-  upgrades. There is no automatic inheritance or synchronization of instructions.
-- Discover installed `codex-agentic-stack:impeccable` as the primary design workflow;
-  keep its shared engine managed by main. No plugin cache paths, copied engines,
-  additional design agents or new global installation belong in this repository.
-- Planning consultation is read-only. During authorized work main may assign exact
-  UI source/assets/tests; main retains engine/browser/config/dependency/Planner/cache/
-  release work and final acceptance after full diff/handback and selected checks.
-  Research, TypeScript and reviewer roles remain read-only; two helpers total,
-  no descendants. Small UI work may stay with main. TypeScript alone does not
-  select the frontend; use the technical advisor for concrete async/type/security risks.
-- Installation proof uses fresh native root/nested discovery, the exact local role,
-  loaded configured model/effort, actual guidance reads, one disposable unimported
-  UI edit and main-owned engine context. Metadata is not per-turn model telemetry;
-  this smoke does not certify product UI, visual quality or accessibility.
-
-- Setup verified 2026-10-25: trusted root/assets discovery, exact local frontend
-  with loaded gpt-6.1-sol/xhigh, completed guidance reads and same-child disposable
-  HEEx edit passed. Main accepted and removed the fixture. Shared engine context
-  resolved this root; it did not automatically identify the Phoenix visual surface.
+readiness. A new frontend, retrieval redesign, commerce writes and production deployment remain
+separate future work.

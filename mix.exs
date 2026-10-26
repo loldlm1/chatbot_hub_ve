@@ -15,7 +15,6 @@ defmodule AgenticAssistantPlatformVe.MixProject do
         ignore_warnings: ".dialyzer_ignore.exs",
         list_unused_filters: true
       ],
-      compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader]
     ]
   end
@@ -60,43 +59,27 @@ defmodule AgenticAssistantPlatformVe.MixProject do
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},
       {:postgrex, "~> 0.22"},
-      {:phoenix_html, "~> 4.1"},
-      {:phoenix_live_reload, "~> 1.2", only: :dev},
-      {:phoenix_live_view, "~> 1.1.0"},
-      {:lazy_html, ">= 0.1.0", only: :test},
-      {:phoenix_live_dashboard, "~> 0.8.3"},
-      {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
-      {:tailwind, "~> 0.3", runtime: Mix.env() == :dev},
-      {:heroicons,
-       github: "tailwindlabs/heroicons",
-       tag: "v2.2.0",
-       sparse: "optimized",
-       app: false,
-       compile: false,
-       depth: 1},
-      {:swoosh, "~> 1.16"},
       {:req, "~> 0.7.2"},
+      {:finch, path: "vendor/finch", override: true},
+      {:beam_weaver, path: "vendor/beam_weaver", override: true},
+      {:req_llm, path: "vendor/req_llm", override: true},
       {:oban, "~> 2.22"},
       {:pgvector, "~> 0.3.1"},
-      {:beam_weaver, "== 1.0.0"},
-      {:req_llm, "== 1.29.0"},
-      {:jose, "~> 1.11"},
       {:nx, "~> 0.10.0"},
       {:exla, "~> 0.10.0"},
       {:bumblebee, "~> 0.6.3"},
       {:bcrypt_elixir, "~> 3.3"},
       {:nimble_options, "~> 1.1"},
       {:hammer, "~> 7.3"},
-      # Includes the unreleased structured-header validation fix; audit Git pins separately.
-      {:cowlib,
-       github: "ninenines/cowlib", ref: "4401b858f2229abb3ea115c60924f6c77e5f8aa3", override: true},
+      {:cloak_ecto, "~> 1.3"},
       {:sentry, "~> 13.0"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
-      {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
+      {:jsv, "~> 0.20"},
       {:dns_cluster, "~> 0.2.0"},
-      {:bandit, "~> 1.5"},
+      {:bandit, path: "vendor/bandit", override: true},
+      {:thousand_island, path: "vendor/thousand_island", override: true},
       {:decimal, "~> 3.0", override: true},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14.1", only: [:dev, :test], runtime: false},
@@ -104,6 +87,12 @@ defmodule AgenticAssistantPlatformVe.MixProject do
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.23.0", only: [:dev, :test], runtime: false},
       {:mox, "~> 1.2", only: :test},
+      # Bypass uses Cowboy in tests; retain the structured-header validation fix.
+      {:cowlib,
+       github: "ninenines/cowlib",
+       ref: "4401b858f2229abb3ea115c60924f6c77e5f8aa3",
+       only: :test,
+       override: true},
       {:bypass, "~> 2.1", only: :test}
     ]
   end
@@ -116,24 +105,10 @@ defmodule AgenticAssistantPlatformVe.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "ecto.setup", "assets.setup", "assets.build"],
-      "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
+      setup: ["deps.get", "ecto.setup"],
+      "ecto.setup": ["ecto.create", "ecto.migrate"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      "assets.setup": ["cmd --cd assets npm install", "esbuild.install --if-missing"],
-      "assets.build": [
-        "compile",
-        "tailwind agentic_assistant_platform_ve",
-        "tailwind agentic_assistant_platform_ve_widget",
-        "esbuild agentic_assistant_platform_ve"
-      ],
-      "assets.deploy": [
-        "compile",
-        "tailwind agentic_assistant_platform_ve --minify",
-        "tailwind agentic_assistant_platform_ve_widget --minify",
-        "esbuild agentic_assistant_platform_ve --minify",
-        "phx.digest"
-      ],
       "quality.size": ["quality.module_size --mode fail --warn 1300 --fail 2100"],
       "quality.credo": ["credo --strict --only warning"],
       "quality.security": ["sobelow --skip --exit low"],

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const PLATFORM_URL = process.env.PLATFORM_URL || "https://localhost:4443";
+const PLATFORM_URL = process.env.PLATFORM_URL || "http://127.0.0.1:4000";
 const TENANT_PUBLIC_ID = process.env.TENANT_PUBLIC_ID || "ten_tool_activity_smoke";
 const SESSION_ID = "chat_sess_tool_activity_smoke";
 const TURN_ID = "chat_turn_tool_activity_smoke";

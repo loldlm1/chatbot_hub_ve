@@ -3,16 +3,21 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "test:admin-responsive": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/admin-shell.spec.mjs --reporter=dot",
-    "test:admin-accessibility": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/admin-shell.spec.mjs --reporter=dot",
+    "test:admin-phase-51": "playwright test tests/admin-phase-51-baseline.spec.mjs",
+    "test:admin-evidence": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/admin-evidence-tools.spec.mjs --project=chromium --project=phone --reporter=dot",
+    "test:admin-responsive": "playwright test tests/admin-phase-51-responsive.spec.mjs --reporter=dot",
+    "test:admin-accessibility": "playwright test tests/admin-phase-51-accessibility.spec.mjs --reporter=dot",
+    "test:admin-staging-correlation": "playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",
     "test:phase-70-widget": "playwright test tests/staging-widget.spec.mjs --project=chromium --reporter=dot",
+    "test:phase-70-live-widget": "WIDGET_EXPECT_PRODUCT_CARD=false playwright test tests/admin-staging-correlation.spec.mjs --project=chromium --reporter=dot",
     "test:retry-state": "playwright test tests/widget-retry-state.spec.ts --project=chromium --reporter=dot",
     "test:sprint-7-widget": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/widget-sprint-7.spec.ts --project=chromium --project=phone --reporter=dot",
     "test:sprint-8-widget": "PLAYWRIGHT_RESPONSIVE=true playwright test tests/widget-sprint-7.spec.ts tests/organization-widget.spec.mjs --project=chromium --project=phone --reporter=dot",
     "test:live-widget": "playwright test tests/widget-live-workflow.spec.ts --project=chromium --reporter=dot",
     "test:phase-56-widget-rag": "playwright test tests/phase-56-widget-rag.spec.mjs --project=chromium --reporter=dot",
     "test:phase-56-organization-rag": "playwright test tests/phase-56-organization-rag.spec.mjs --project=chromium --reporter=dot",
-    "test:phase-56-rag": "playwright test tests/phase-56-widget-rag.spec.mjs tests/phase-56-organization-rag.spec.mjs --project=chromium --reporter=dot"
+    "test:phase-56-rag": "playwright test tests/phase-56-widget-rag.spec.mjs tests/phase-56-organization-rag.spec.mjs --project=chromium --reporter=dot",
+    "test:phase-65-workflow-simulation": "playwright test tests/admin-workflow-simulation.spec.mjs --project=chromium --reporter=dot"
   },
   "devDependencies": {
     "@playwright/test": "1.60.0"

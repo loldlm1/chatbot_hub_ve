@@ -1,216 +1,138 @@
 defmodule AgenticAssistantPlatformVe.RAG.Traces do
+  @moduledoc "Tenant/session-bound retrieval provenance without legacy inference ownership."
   import Ecto.Query
-
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-  alias AgenticAssistantPlatformVe.Chat.Message
-  alias AgenticAssistantPlatformVe.Chat.Session
-  alias AgenticAssistantPlatformVe.RAG.Context
-  alias AgenticAssistantPlatformVe.RAG.RetrievalScope
-  alias AgenticAssistantPlatformVe.RAG.RetrievalTrace
-  alias AgenticAssistantPlatformVe.Repo
+  alias AgenticAssistantPlatformVe.{Repo, Tenants, Usage}
+  alias AgenticAssistantPlatformVe.Chat.{Message, Session, SessionStore, Turn}
+  alias AgenticAssistantPlatformVe.RAG.{Context, Query, RetrievalScope, RetrievalTrace}
   alias AgenticAssistantPlatformVe.Tenants.Scope
-  alias AgenticAssistantPlatformVe.Usage
+  @private [log: false, telemetry_event: nil, timeout: 3_000]
+  @sensitive_keys ~w(prompt prompts content raw_content message messages request response
+    provider_request provider_response api_key apikey token secret password authorization
+    bearer integration widget admin)
 
-  @sensitive_keys ~w(
-    prompt prompts content raw_content message messages request response
-    provider_request provider_response api_key apikey token secret password
-    authorization bearer integration widget admin
-  )
+  def create(%Scope{} = scope, %Session{} = session, %Message{} = input, %Context{} = context) do
+    with {:ok, _} <- Tenants.ensure_active_scope(scope),
+         :ok <- bound_input(scope, session, input),
+         {:ok, query} <- Query.authorize(context.query),
+         :ok <- same_query_owner(scope, query),
+         true <- Enum.all?(context.results, &(&1.product.tenant_id == scope.tenant_id)),
+         {:ok, retrieval_scope} <- RetrievalScope.from(scope) do
+      attrs = trace_attrs(retrieval_scope, session, input, %{context | query: query})
 
-  @doc "Captures a retrieval under the current native run fence and execution owner."
-  def create_native(lease, %Context{} = context) do
-    AgenticAssistantPlatformVe.AgentRuntime.Admission.with_lease(lease, fn run, now ->
-      current = AgenticAssistantPlatformVe.AgentRuntime.ExecutionContext.load!(run, now)
-      {:ok, retrieval_scope} = RetrievalScope.from(current.scope)
-
-      message_id =
-        if run.chat_turn_id,
-          do:
-            Repo.get!(AgenticAssistantPlatformVe.Chat.Turn, run.chat_turn_id, log: false).user_message_id
-
-      attrs =
-        trace_attrs(retrieval_scope, current.session, %{id: message_id}, context)
-        |> Map.merge(%{agent_run_id: run.id, turn_generation: run.turn_generation})
-
-      trace =
-        case %RetrievalTrace{}
-             |> RetrievalTrace.create_changeset(attrs)
-             |> Repo.insert(log: false) do
-          {:ok, trace} -> trace
-          {:error, _} -> Repo.rollback(:retrieval_trace_unavailable)
-        end
-
-      case current.scope do
-        %Scope{} = scope ->
-          case Usage.record_retrieval(scope, trace) do
-            {:ok, _} -> :ok
-            _ -> Repo.rollback(:retrieval_trace_unavailable)
+      Repo.transaction(
+        fn ->
+          with {:ok, trace} <-
+                 %RetrievalTrace{}
+                 |> RetrievalTrace.create_changeset(attrs)
+                 |> Repo.insert(@private),
+               {:ok, _event} <- Usage.record_retrieval(scope, trace) do
+            trace
+          else
+            {:error, _} -> Repo.rollback(:retrieval_unavailable)
           end
+        end,
+        @private
+      )
+    else
+      false -> {:error, :forbidden}
+      {:error, _} = error -> error
+    end
+  end
 
-        _ ->
-          :ok
+  @doc "Records a native tool read against the current persisted turn and input."
+  def create_for_snapshot(%Scope{} = scope, snapshot, %Context{} = context) do
+    SessionStore.with_locked(scope, snapshot.session_public_id, fn session ->
+      input =
+        Repo.one(
+          from(m in Message,
+            join: t in Turn,
+            on: t.user_message_id == m.id,
+            where:
+              m.tenant_id == ^scope.tenant_id and m.chat_session_id == ^session.id and
+                m.sequence == ^snapshot.last_sequence and m.role == "user" and
+                t.tenant_id == ^scope.tenant_id and t.chat_session_id == ^session.id and
+                t.public_id == ^snapshot.turn_public_id and t.status == "running" and
+                t.attempt_generation == ^snapshot.attempt and
+                t.conversation_version == ^snapshot.version,
+            lock: "FOR SHARE"
+          ),
+          @private
+        )
+
+      if is_nil(input) or session.conversation_version != snapshot.version,
+        do: Repo.rollback(:stale_attempt)
+
+      metadata =
+        Map.merge(
+          context.metadata || %{},
+          %{"turn_public_id" => snapshot.turn_public_id, "attempt_generation" => snapshot.attempt}
+        )
+
+      case create(scope, session, input, %{context | metadata: metadata}) do
+        {:ok, trace} -> trace
+        {:error, reason} -> Repo.rollback(reason)
       end
-
-      Context.with_trace(context, trace.public_id)
     end)
   end
 
-  def create(
-        %Scope{} = scope,
-        %Session{} = session,
-        %Message{} = user_message,
-        %Context{} = context
-      ) do
-    with :ok <- ensure_session_tenant(scope, session),
-         :ok <- ensure_message_tenant(scope, user_message),
-         {:ok, retrieval_scope} <- RetrievalScope.from(scope) do
-      attrs = trace_attrs(retrieval_scope, session, user_message, context)
-
-      %RetrievalTrace{}
-      |> RetrievalTrace.create_changeset(attrs)
-      |> Repo.insert()
-      |> tap_usage(scope)
-    end
-  end
-
-  def create(
-        %RuntimeScope{} = scope,
-        %Session{} = session,
-        %Message{} = user_message,
-        %Context{} = context
-      ) do
-    with :ok <- ensure_runtime_session(scope, session),
-         :ok <- ensure_runtime_message(scope, user_message),
-         {:ok, retrieval_scope} <- RetrievalScope.from(scope) do
-      attrs = trace_attrs(retrieval_scope, session, user_message, context)
-
-      %RetrievalTrace{}
-      |> RetrievalTrace.create_changeset(attrs)
-      |> Repo.insert()
-    end
-  end
-
   def list_for_session(%Scope{} = scope, %Session{} = session) do
-    RetrievalTrace
-    |> retained()
-    |> where([trace], trace.tenant_id == ^scope.tenant_id)
-    |> where([trace], trace.chat_session_id == ^session.id)
-    |> order_by([trace], desc: trace.inserted_at, desc: trace.id)
-    |> Repo.all()
-  end
-
-  def list_for_session(%RuntimeScope{} = scope, %Session{} = session) do
-    RetrievalTrace
-    |> retained()
-    |> where([trace], trace.chat_session_id == ^session.id)
-    |> scope_runtime_trace(scope)
-    |> order_by([trace], desc: trace.inserted_at, desc: trace.id)
-    |> Repo.all()
+    with {:ok, _} <- Tenants.ensure_active_scope(scope),
+         :ok <- SessionStore.ensure_tenant(scope, session) do
+      Repo.all(
+        from(t in RetrievalTrace,
+          where:
+            t.tenant_id == ^scope.tenant_id and
+              t.chat_session_id == ^session.id,
+          order_by: [desc: t.inserted_at, desc: t.id]
+        ),
+        @private
+      )
+    else
+      _ -> []
+    end
   end
 
   def prune_before(cutoff, opts \\ []) do
+    query = from(t in RetrievalTrace, where: t.inserted_at < ^cutoff)
+
     query =
-      RetrievalTrace
-      |> join(:left, [t], m in Message, on: m.id == t.user_message_id)
-      |> join(:left, [t], r in AgenticAssistantPlatformVe.AgentRuntime.Run,
-        on: r.id == t.agent_run_id
-      )
-      |> where(
-        [trace, m, r],
-        trace.inserted_at < ^cutoff or m.retention_until <= ^DateTime.utc_now(:second) or
-          r.content_expires_at <= ^DateTime.utc_now()
-      )
-      |> maybe_scope_tenant(opts)
+      case Keyword.get(opts, :tenant_id) do
+        id when is_integer(id) -> where(query, [t], t.tenant_id == ^id)
+        _ -> query
+      end
 
-    if Keyword.get(opts, :dry_run, false) do
-      {:ok, Repo.aggregate(query, :count, :id)}
-    else
-      ids = from(t in query, select: t.id)
-      {count, _rows} = Repo.delete_all(from(t in RetrievalTrace, where: t.id in subquery(ids)))
-      {:ok, count}
-    end
+    if opts[:dry_run],
+      do: {:ok, Repo.aggregate(query, :count, :id, @private)},
+      else:
+        (
+          {count, _} = Repo.delete_all(query, @private)
+          {:ok, count}
+        )
   end
 
-  defp retained(query) do
-    now = DateTime.utc_now()
+  defp bound_input(scope, session, input) do
+    valid =
+      session.tenant_id == scope.tenant_id and input.tenant_id == scope.tenant_id and
+        input.chat_session_id == session.id and input.role == "user" and
+        Repo.exists?(
+          from(m in Message,
+            join: s in Session,
+            on: s.id == m.chat_session_id,
+            where:
+              m.id == ^input.id and m.tenant_id == ^scope.tenant_id and s.id == ^session.id and
+                s.tenant_id == ^scope.tenant_id
+          ),
+          @private
+        )
 
-    from(t in query,
-      left_join: m in Message,
-      on: m.id == t.user_message_id,
-      left_join: r in AgenticAssistantPlatformVe.AgentRuntime.Run,
-      on: r.id == t.agent_run_id,
-      where: t.inserted_at > ^DateTime.add(now, -30, :day),
-      where: is_nil(t.user_message_id) or (m.retention_until > ^now and m.content_redacted != ""),
-      where: is_nil(t.agent_run_id) or r.content_expires_at > ^now
-    )
+    if valid, do: :ok, else: {:error, :not_found}
   end
 
-  defp ensure_session_tenant(%Scope{} = scope, %Session{} = session) do
-    if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
-  end
-
-  defp ensure_message_tenant(%Scope{} = scope, %Message{} = message) do
-    if message.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
-  end
-
-  defp ensure_runtime_session(%RuntimeScope{scope_type: "tenant"} = scope, %Session{} = session) do
-    if session.scope_type == "tenant" and session.tenant_id == scope.tenant_id do
-      :ok
-    else
-      {:error, :not_found}
-    end
-  end
-
-  defp ensure_runtime_session(
-         %RuntimeScope{scope_type: "organization"} = scope,
-         %Session{} = session
-       ) do
-    if session.scope_type == "organization" and session.organization_id == scope.organization_id and
-         session.assistant_id == scope.assistant_id do
-      :ok
-    else
-      {:error, :not_found}
-    end
-  end
-
-  defp ensure_runtime_message(%RuntimeScope{scope_type: "tenant"} = scope, %Message{} = message) do
-    if message.scope_type == "tenant" and message.tenant_id == scope.tenant_id do
-      :ok
-    else
-      {:error, :not_found}
-    end
-  end
-
-  defp ensure_runtime_message(
-         %RuntimeScope{scope_type: "organization"} = scope,
-         %Message{} = message
-       ) do
-    if message.scope_type == "organization" and message.organization_id == scope.organization_id and
-         message.assistant_id == scope.assistant_id do
-      :ok
-    else
-      {:error, :not_found}
-    end
-  end
-
-  defp maybe_scope_tenant(query, opts) do
-    case Keyword.get(opts, :tenant_id) do
-      id when is_integer(id) -> where(query, [trace], trace.tenant_id == ^id)
-      _other -> query
-    end
-  end
-
-  defp scope_runtime_trace(query, %RuntimeScope{scope_type: "tenant"} = scope) do
-    where(query, [trace], trace.scope_type == "tenant" and trace.tenant_id == ^scope.tenant_id)
-  end
-
-  defp scope_runtime_trace(query, %RuntimeScope{scope_type: "organization"} = scope) do
-    where(
-      query,
-      [trace],
-      trace.scope_type == "organization" and trace.organization_id == ^scope.organization_id and
-        trace.assistant_id == ^scope.assistant_id
-    )
+  defp same_query_owner(scope, query) do
+    if query.tenant_scope.tenant_id == scope.tenant_id and
+         query.tenant_scope.tenant_public_id == scope.tenant_public_id,
+       do: :ok,
+       else: {:error, :forbidden}
   end
 
   defp trace_attrs(
@@ -236,7 +158,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
   end
 
   defp trace_metadata(%Context{} = context) do
-    Map.merge(context.query.metadata || %{}, context.metadata || %{})
+    Map.merge(context.query.metadata, context.metadata)
   end
 
   defp safe_metadata(metadata) when is_map(metadata) do
@@ -257,11 +179,4 @@ defmodule AgenticAssistantPlatformVe.RAG.Traces do
   defp safe_value(value) when is_map(value), do: safe_metadata(value)
   defp safe_value(value) when is_list(value), do: Enum.map(value, &safe_value/1)
   defp safe_value(value), do: value |> inspect() |> String.slice(0, 500)
-
-  defp tap_usage({:ok, %RetrievalTrace{} = trace} = result, %Scope{} = scope) do
-    _ignored = Usage.record_retrieval(scope, trace)
-    result
-  end
-
-  defp tap_usage(result, _scope), do: result
 end

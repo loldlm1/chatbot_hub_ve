@@ -3,23 +3,17 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
 
   import Ecto.Changeset
 
-  alias AgenticAssistantPlatformVe.Assistants.Assistant
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.Session
-  alias AgenticAssistantPlatformVe.Organizations.Organization
   alias AgenticAssistantPlatformVe.Tenants.Tenant
 
   @retrieval_modes ~w(none lexical vector hybrid)
   @live_facts_statuses ~w(skipped unavailable succeeded failed partial)
-  @scope_types ~w(tenant organization)
   @public_id_prefix "rag_trace_"
   @public_id_bytes 12
 
   schema "rag_retrieval_traces" do
-    field :agent_run_id, Ecto.UUID
-    field :turn_generation, :integer
     field :public_id, :string
-    field :scope_type, :string, default: "tenant"
     field :query_hash, :binary
     field :query_redacted, :string
     field :retrieval_mode, :string
@@ -30,8 +24,6 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     field :metadata, :map, default: %{}
 
     belongs_to :tenant, Tenant
-    belongs_to :organization, Organization
-    belongs_to :assistant, Assistant
     belongs_to :chat_session, Session
     belongs_to :user_message, Message
     belongs_to :assistant_message, Message
@@ -43,12 +35,7 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     trace
     |> cast(attrs, [
       :public_id,
-      :agent_run_id,
-      :turn_generation,
-      :scope_type,
       :tenant_id,
-      :organization_id,
-      :assistant_id,
       :chat_session_id,
       :user_message_id,
       :assistant_message_id,
@@ -64,7 +51,6 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     |> put_generated_public_id()
     |> validate_required([
       :public_id,
-      :scope_type,
       :chat_session_id,
       :query_hash,
       :retrieval_mode,
@@ -101,7 +87,6 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     changeset
     |> validate_format(:public_id, ~r/^rag_trace_[A-Za-z0-9_-]+$/)
     |> validate_length(:query_redacted, max: 1_500)
-    |> validate_inclusion(:scope_type, @scope_types)
     |> validate_inclusion(:retrieval_mode, @retrieval_modes)
     |> validate_inclusion(:live_facts_status, @live_facts_statuses)
     |> validate_number(:top_k, greater_than: 0)
@@ -114,19 +99,13 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     |> validate_change(:metadata, fn :metadata, metadata ->
       if is_map(metadata), do: [], else: [metadata: "must be a map"]
     end)
-    |> validate_owner()
-    |> foreign_key_constraint(:agent_run_id)
-    |> check_constraint(:turn_generation, name: :native_retrieval_generation)
+    |> validate_required([:tenant_id])
     |> foreign_key_constraint(:tenant_id)
-    |> foreign_key_constraint(:organization_id)
-    |> foreign_key_constraint(:assistant_id)
     |> foreign_key_constraint(:chat_session_id)
     |> foreign_key_constraint(:user_message_id)
     |> foreign_key_constraint(:assistant_message_id)
     |> unique_constraint(:public_id)
     |> check_constraint(:public_id, name: :rag_retrieval_traces_public_id_format_check)
-    |> check_constraint(:scope_type, name: :rag_retrieval_traces_scope_type_check)
-    |> check_constraint(:tenant_id, name: :rag_retrieval_traces_owner_check)
     |> check_constraint(:retrieval_mode, name: :rag_retrieval_traces_retrieval_mode_check)
     |> check_constraint(:live_facts_status,
       name: :rag_retrieval_traces_live_facts_status_check
@@ -135,29 +114,5 @@ defmodule AgenticAssistantPlatformVe.RAG.RetrievalTrace do
     |> check_constraint(:result_count,
       name: :rag_retrieval_traces_result_count_nonnegative_check
     )
-  end
-
-  defp validate_owner(changeset) do
-    case get_field(changeset, :scope_type) do
-      "tenant" ->
-        changeset
-        |> validate_required([:tenant_id])
-        |> validate_absent(:organization_id)
-
-      "organization" ->
-        changeset
-        |> validate_required([:organization_id, :assistant_id])
-        |> validate_absent(:tenant_id)
-
-      _other ->
-        changeset
-    end
-  end
-
-  defp validate_absent(changeset, field) do
-    case get_field(changeset, field) do
-      nil -> changeset
-      _value -> add_error(changeset, field, "must be blank for this scope")
-    end
   end
 end

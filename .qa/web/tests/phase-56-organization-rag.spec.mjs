@@ -5,7 +5,7 @@ const RUN_PHASE_56_ORGANIZATION_RAG =
 const PLATFORM_URL =
   process.env.PLATFORM_URL ||
   process.env.BASE_URL ||
-  "https://localhost:4443";
+  "http://82.39.186.26:34160";
 const ORGANIZATION_PUBLIC_ID =
   process.env.PHASE56_ORGANIZATION_PUBLIC_ID ||
   process.env.PHASE54_ORGANIZATION_PUBLIC_ID ||

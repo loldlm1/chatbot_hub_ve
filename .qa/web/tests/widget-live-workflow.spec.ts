@@ -4,7 +4,7 @@ const LIVE_STAGING = process.env.WIDGET_LIVE_RETRY_QA === "true";
 const STORE_URL =
   process.env.WIDGET_ORIGIN ||
   process.env.BASE_URL ||
-  "https://localhost:4443";
+  "http://82.39.186.26:34161/ve/es";
 const TENANT_PUBLIC_ID =
   process.env.WIDGET_TENANT_PUBLIC_ID || "ten_b_4zorHBybq1pf-v";
 const TEST_PROMPT =

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://agentic-assistant-platform-ve.local/schemas/agentic-workflow-builder/validation-report.schema.json",
+  "kind": "agentic_workflow_validation_report_example",
+  "example": true,
+  "workflow_key": "planned_tool_answer",
+  "source_bundle": {
+    "mermaid_path": "docs/diagrams/agentic-workflow-builder/planned_tool_answer.mmd",
+    "sidecar_path": "docs/fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json",
+    "compiled_example_path": "docs/fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json"
+  },
+  "valid": true,
+  "summary": {
+    "error_count": 0,
+    "warning_count": 0,
+    "info_count": 3,
+    "validation_scope": "source_bundle"
+  },
+  "errors": [],
+  "warnings": [],
+  "infos": [
+    {
+      "code": "source_bundle_valid",
+      "severity": "info",
+      "phase": "source_bundle",
+      "location": {
+        "source": "workflow",
+        "path": "#"
+      },
+      "message": "Source bundle is schema-routable.",
+      "hint": "The bundle is ready for later compiler/runtime validation phases.",
+      "blocking": false
+    },
+    {
+      "code": "source_bundle_valid",
+      "severity": "info",
+      "phase": "source_bundle",
+      "location": {
+        "source": "sidecar",
+        "path": "#/policies/context"
+      },
+      "message": "Context policy is metadata-only and scope-derived.",
+      "hint": "Runtime retrieval scope must still be derived from trusted tenant or organization assistant scope.",
+      "blocking": false
+    },
+    {
+      "code": "eval_gate_policy_valid",
+      "severity": "info",
+      "phase": "source_bundle",
+      "location": {
+        "source": "sidecar",
+        "path": "#/policies/eval_gate"
+      },
+      "message": "Eval gate policy requires deterministic golden tasks before activation.",
+      "hint": "Phase 66 persists eval reports and gate decisions before activation can succeed.",
+      "blocking": false
+    }
+  ]
+}

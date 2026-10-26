@@ -1,0 +1,43 @@
+flowchart TD
+  start([turn.start])
+  context{{"operation: assemble_context<br/>policy: storefront_context_v1<br/>memory: read_only layers<br/>retrieval: owner_derived top_k=5<br/>org: explicit_knowledge_scope_only<br/>prompt visibility: metadata_only<br/>eval gate: required deterministic_shadow"}}
+  planner_initial["agent: planner<br/>type: json<br/>stage: initial_plan<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
+  fast_response([terminal: respond_fast_path])
+  clarify([terminal: needs_clarification])
+  tool_agent["agent: tool_orchestrator<br/>type: tools<br/>grant: storefront_catalog_read_only<br/>tools: search_catalog,search_products,get_product_context,get_live_facts"]
+  execute_tools{{"operation: execute_tools<br/>grant: storefront_catalog_read_only<br/>round: 1..3"}}
+  planner_review["agent: planner<br/>type: json<br/>stage: evidence_review<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
+  planner_terminal["agent: planner<br/>type: json<br/>stage: terminal_decision<br/>schema: assistant_turn_plan<br/>prompts: planner_contract"]
+  final_answer["agent: final_answer<br/>type: json<br/>schema: assistant_answer<br/>prompts: final_answer_contract"]
+  respond([terminal: respond])
+  failed([terminal: failed_public_safe])
+
+  start --> context
+  context --> planner_initial
+
+  planner_initial -->|turn_action=answer_now and simple_answer_safe| fast_response
+  planner_initial -->|turn_action=needs_clarification| clarify
+  planner_initial -->|turn_action=final_answer| final_answer
+  planner_initial -->|turn_action=capability_gap| final_answer
+  planner_initial -->|turn_action=tool_assessment and rounds_remaining| tool_agent
+
+  tool_agent -->|provider_tool_calls_valid| execute_tools
+  tool_agent -->|invalid_tool_call| failed
+  execute_tools -->|evidence_ready and planner_attempts_remaining| planner_review
+  execute_tools -->|round_limit_or_terminal_required| planner_terminal
+
+  planner_review -->|turn_action=tool_assessment and round_lt_3| tool_agent
+  planner_review -->|turn_action=final_answer| final_answer
+  planner_review -->|turn_action=capability_gap| final_answer
+  planner_review -->|turn_action=needs_clarification| clarify
+  planner_review -->|terminal_decision_required| planner_terminal
+
+  planner_terminal -->|turn_action=answer_now and simple_answer_safe| fast_response
+  planner_terminal -->|turn_action=needs_clarification| clarify
+  planner_terminal -->|turn_action=final_answer| final_answer
+  planner_terminal -->|turn_action=capability_gap| final_answer
+
+  final_answer -->|strict_json_valid| respond
+  final_answer -->|schema_failure_exhausted| failed
+  fast_response --> respond
+  clarify --> respond

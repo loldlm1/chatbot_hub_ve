@@ -1,85 +1,100 @@
 # Agentic Assistant Platform VE
 
-Private multi-tenant assistant platform for Venezuela. E-commerce is the first
-vertical; organizations can connect multiple storefront tenants through explicit
-memberships and assistant knowledge scopes.
-
-The application is Phoenix/LiveView with PostgreSQL and Oban. Its current OTP
-application is `agentic_assistant_platform_ve`; modules use
-`AgenticAssistantPlatformVe`. The technical rename is complete. Two built-in
-BeamWeaver profiles serve shoppers and native Spree staff. The private admin frame
-and scoped execution monitor retain filtered content for at most 30 days. The native
-Rails dashboard mount and two-node 50-storefront/five-admin capacity are validated
-locally with synthetic inference. Bounded real OAuth inference and tool reads are
-validated locally; production eligibility and throughput gates remain open.
+Private multi-tenant Phoenix backend for a tenant's store assistant. Rails owns
+commerce; Next owns the public storefront. PostgreSQL/Ecto, Oban and local RAG
+remain in this repository.
 
 ## Local setup
 
-Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP 28.5.0.8,
-Node/npm for assets, and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`.
-Rails and the Next storefront are independent repositories/toolchains.
+Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP
+28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node is
+available for later browser QA; this headless backend has no asset build.
 
-Before setup, select an owned development database. `mix setup` creates/migrates
-that database, prints the native-profile setup guidance and installs/builds npm-managed assets.
-It does not provision a tenant, operator, widget, origins or commerce credentials.
-Never run reset/setup against preserved data as a debugging shortcut.
+Select an absent owned development database through private `PGDATABASE` (plus
+`PGHOST`/`PGUSER`/`PGPASSWORD` when needed), then run:
 
 ```sh
 mix setup
+```
+
+Setup fetches dependencies and creates/migrates that database. It does not seed
+workflow/model catalogs, provision credentials or reset data. Never use reset as
+a debugging shortcut. Test selection uses `MIX_TEST_PARTITION`, not `PGDATABASE`.
+Keep `TOKEN_DIGEST_SECRET` and `AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY` stable
+and private for each persistent environment; preserve recovery material outside
+Git and disposable task storage. Default local keys are not deployment keys.
+
+Create a synthetic tenant directly through retained domain operations:
+
+```sh
+mix assistant.bootstrap --qa-id local-qa --name "Synthetic QA" --origin http://127.0.0.1:4173 --handoff /private/owned-directory/qa-handoff.json --sample-product
 mix phx.server
 ```
 
-Development defaults to the local PostgreSQL Unix socket and
-`agentic_assistant_platform_ve_dev`. Set `PGHOST`, `PGUSER`, `PGPASSWORD` and
-`PGDATABASE` privately when needed. Test database selection uses
-`MIX_TEST_PARTITION`, not `PGDATABASE`.
+The handoff must be absent, outside this checkout, with an owned parent directory
+restricted to its owner (`0700`). The task writes a `0600` file containing the
+one-time widget and catalog-read keys; it prints only a public tenant ID. Existing
+files and repeated QA identities are refused without rotating keys. The optional
+product is synthetic, local and lexical; its disabled commerce connection has no
+credential and performs no sync, embedding or provider request.
 
-Keep `TOKEN_DIGEST_SECRET` stable for each persistent environment. Production
-also requires its own encryption key and other runtime secrets; development/test
-constants are local conveniences, never deployment keys. See
-[recovery](docs/operations.md#recovery-and-infrastructure).
+## Available backend surfaces
 
-Create an active owner operator with `ADMIN_EMAIL`/`ADMIN_PASSWORD` supplied
-privately, then visit `/admin`:
+- `GET /up` and `GET /api/v1/status` are health endpoints.
+- `POST /api/v1/storefront/search` retains its server integration token contract.
+- The three `/api/v1/integrations/catalog/*` callbacks retain their catalog-event
+  token and timestamp/idempotency requirements.
+- `/api/v2/chat/conversations` provides capability-protected conversations,
+  idempotent turns, explicit cancel/retry and replayable SSE. See the
+  [chat contract](docs/ecommerce-integration-contract.md#v2-chat-http-contract).
 
-```sh
-mix accounts.create_operator
-```
-
-The task requires both values, never prints the password, rotates an existing
-operator's password and enforces owner role. Status is preserved unless explicitly
-changed. Do not put actual passwords into shell history or shared instructions.
-
-Health endpoints are `GET /up` and `GET /api/v1/status`. Legacy local setup uses
-port 4000. New provider controls require native HTTPS: supply owned certificate,
-key, `ASSISTANT_PUBLIC_ORIGIN`, `ASSISTANT_TLS_CERT`, `ASSISTANT_TLS_KEY` and `PORT`
-as described in [operations](docs/operations.md#local-resources-and-checks).
+The old `/admin`, `/widget/v1`, v1 widget/organization-widget endpoints, LiveView
+sockets and static browser serving are retired. Chat uses one BeamWeaver engine, encrypted
+scoped provider connections and native same-conversation summarization. Old
+workflow, organization chat, AgentMemory and custom LLM routing are retired;
+historical migrations converge to the lean schema through terminal cleanup.
 
 ## Connect a storefront
 
-1. Provision an active tenant through owner administration.
-2. Configure its active Rails connection, exact `source_store_id`, encrypted
-   outbound credential and `metadata.public_storefront_base_url` pointing to Next.
-3. Enqueue catalog sync and inspect scoped sync/chunk status.
-4. Give the Next server a separate Phoenix `integration:catalog:read` key.
-   Give Rails callbacks a separate `integration:catalog:events` key if enabled.
-5. For chat, separately enable the widget, allow its parent origin and create
-   its low-privilege widget key. Search configuration does not enable live chat.
+Commerce configuration remains a scoped server/domain operation, with an active
+Rails connection, exact `source_store_id`, encrypted outbound credential and
+`metadata.public_storefront_base_url` pointing to Next. Catalog sync runs through
+Oban. Next receives a separate `integration:catalog:read` key; Rails callbacks use
+`integration:catalog:events`. The QA bootstrap grants read access only.
 
-The custom Rails contract stays `/agentic-assistant-platform/v1`, version
-`2026-05-07`, alongside Spree 6's native Store API v3. Phoenix search cards link
-to native product detail; their citation IDs are never cart variants.
+The Rails custom contract stays `/agentic-assistant-platform/v1`, version
+`2026-05-07`, alongside Spree 6 Store API v3. Search citations do not grant cart or
+variant authority. See the [contract](docs/ecommerce-integration-contract.md).
+Local hash document embeddings remain an offline default; there is no default fake
+inference provider. Real model/provider and semantic embedding acceptance is separate.
 
-Storefront execution uses the built-in BeamWeaver/ReqLLM profile and defaults to
-disabled. Local tests use explicit synthetic provider boundaries; document
-embeddings remain deterministic unless deliberately configured. Bumblebee/model
-downloads and real inference require intentional configuration. Public widget
-and lexical retrieval contracts remain compatible. The owner provider panel has
-separate tenant/organization registrations, encrypted API keys, official local
-OAuth and exact model/reasoning proof. The owner panel lists supported account
-models and updates discovery/verification progress automatically. Unverified
-connections cannot serve inference. The admin profile also requires
-current native Spree staff consent, authorization and exact write approvals.
+## Provider connections
+
+With a persistent private Vault key loaded, connect from an owner-private file
+outside Git; never put tokens in command arguments:
+
+```sh
+mix providers.connect --tenant-public-id <public-id> --role primary --auth-mode oauth --model <model-id> --credential-file /private/dedicated-login/auth.json --format codex --dedicated-source
+mix assistant.status --tenant-public-id <public-id>
+```
+
+Use a dedicated one-off official login, preserving personal CLI auth. OAuth import
+must pass refresh before credentials become usable. The encrypted database then
+owns rotation; preserve the latest ciphertext and Vault key, and retire only the
+verified import's owned plaintext source. Failed or uncertain refresh requires
+recovery through the same connection, using `--reconnect <connection-id>`.
+
+API-key support accepts `--credential-env OPENAI_API_KEY` or
+`--credential-env OPENROUTER_API_KEY` with the matching primary/fallback role;
+fallback starts disabled. OpenAI API-key live verification is deferred. Quota/reset
+capability is unavailable on the selected transport. See
+[onboarding and recovery](docs/operations.md#provider-connection-onboarding).
+The assistant uses only ready enabled tenant connections. OpenAI API-key wire
+support is tested with isolated fixtures; live API-key proof remains deferred.
+The explicit `mix assistant.verify_live` task checks genuine OAuth, native summary,
+OpenRouter fallback and local semantic retrieval with one persistent US$1 ledger.
+See [live acceptance](docs/operations.md#live-provider-and-local-model-acceptance) for
+private setup, the pinned model and current evidence. Fallback activation is explicit.
 
 ## Verification
 
@@ -89,20 +104,20 @@ mix precommit
 mix quality.agent
 ```
 
-`mix precommit` is the normal code gate; `mix quality.agent` is the substantial
-quality/audit gate. Both can touch selected local runtime artifacts; test aliases
-create/migrate their database. See [operations](docs/operations.md) before running
-checks against unfamiliar resources.
+Run heavy gates serially. Precommit runs the full retained offline suite;
+quality runs size, dependency, security, Credo, Dialyzer and documentation gates.
+Tests create/migrate the selected test database. See [operations](docs/operations.md)
+for safe resource selection, private onboarding and disconnected frontend inputs.
 
 ## Documentation
 
-- [Agent guide](AGENTS.md): invariants, a scoped frontend and three read-only roles, seven pinned upstream skills and project-owned runtime guidance.
-- [Architecture](docs/architecture.md): repository boundaries and current model.
-- [Commerce and security contract](docs/ecommerce-integration-contract.md).
-- [Agent execution and lifecycle](docs/workflows.md).
-- [Operations, local acceptance and recovery](docs/operations.md).
+- [Agent guide](AGENTS.md): branch synchronization, scoped frontend and three read-only roles, seven pinned upstream skills and project-owned runtime guidance.
+- [Architecture](docs/architecture.md).
+- [Commerce and security](docs/ecommerce-integration-contract.md).
+- [Assistant execution/context](docs/workflows.md).
+- [Operations and recovery](docs/operations.md).
 
-These six narratives replace the historical phase tree. Git retains prior prose;
-tracked schemas, examples, fixtures, diagrams and skill notices stay in place.
-There is no defined staging/production VPS. Local validation does not authorize
-remote activation, deployment or external-provider readiness.
+These six narratives retain the current project context. Historical schemas,
+examples, fixtures, diagrams and pinned skills stay byte-for-byte in place.
+No staging/production VPS or deployment is authorized. Git publication requires
+explicit task authorization and the verified branch synchronization gate.

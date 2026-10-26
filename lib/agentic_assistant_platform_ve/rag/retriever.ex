@@ -2,7 +2,6 @@ defmodule AgenticAssistantPlatformVe.RAG.Retriever do
   import Ecto.Query
   import Pgvector.Ecto.Query
 
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Catalog.ProductDocument
   alias AgenticAssistantPlatformVe.RAG.Cache
   alias AgenticAssistantPlatformVe.RAG.Chunk
@@ -24,25 +23,21 @@ defmodule AgenticAssistantPlatformVe.RAG.Retriever do
     end
   end
 
-  def retrieve_products(%RuntimeScope{} = scope, text, opts) when is_binary(text) do
-    with {:ok, query} <- Query.new(scope, text, opts) do
-      do_retrieve_products(query, opts)
-    end
-  end
-
   def do_retrieve_products(%Query{} = query, opts) do
-    cond do
-      not Query.searchable?(query) ->
-        {:ok, Context.empty(query)}
+    with {:ok, query} <- Query.authorize(query) do
+      cond do
+        not Query.searchable?(query) ->
+          {:ok, Context.empty(query)}
 
-      RetrievalScope.empty?(query.retrieval_scope) ->
-        {:ok, Context.empty(query, %{"retrieval_scope_empty" => true})}
+        RetrievalScope.empty?(query.retrieval_scope) ->
+          {:ok, Context.empty(query, %{"retrieval_scope_empty" => true})}
 
-      use_chunks?(opts) ->
-        chunk_context_with_fallback(query, opts)
+        use_chunks?(opts) ->
+          chunk_context_with_fallback(query, opts)
 
-      true ->
-        {:ok, product_document_context(query, opts)}
+        true ->
+          {:ok, product_document_context(query, opts)}
+      end
     end
   end
 
@@ -147,39 +142,27 @@ defmodule AgenticAssistantPlatformVe.RAG.Retriever do
     end)
   end
 
-  defp maybe_dense_chunk_entries(%Query{} = query, opts) do
-    if RetrievalScope.organization?(query.retrieval_scope) do
-      {[], %{"embedding_status" => "skipped", "embedding_skip_reason" => "organization_scope"}}
-    else
-      maybe_tenant_dense_chunk_entries(query, opts)
-    end
-  end
+  defp maybe_dense_chunk_entries(%Query{} = query, opts),
+    do: maybe_tenant_dense_chunk_entries(query, opts)
 
   defp maybe_tenant_dense_chunk_entries(%Query{} = query, opts) do
-    cond do
-      is_nil(query.tenant_scope) ->
-        {[],
-         %{"embedding_status" => "skipped", "embedding_skip_reason" => "tenant_scope_missing"}}
+    if Keyword.get(opts, :use_embeddings, true) do
+      case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
+        {:ok, response} ->
+          [vector] = response.vectors
 
-      Keyword.get(opts, :use_embeddings, true) ->
-        case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
-          {:ok, response} ->
-            [vector] = response.vectors
+          {dense_chunk_entries(query, vector),
+           %{
+             "embedding_status" => "succeeded",
+             "embedding_provider" => response.provider,
+             "embedding_model" => response.model
+           }}
 
-            {dense_chunk_entries(query, vector),
-             %{
-               "embedding_status" => "succeeded",
-               "embedding_provider" => response.provider,
-               "embedding_model" => response.model
-             }}
-
-          {:error, error} ->
-            {[],
-             %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
-        end
-
-      true ->
-        {[], %{"embedding_status" => "disabled"}}
+        {:error, error} ->
+          {[], %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
+      end
+    else
+      {[], %{"embedding_status" => "disabled"}}
     end
   end
 
@@ -280,33 +263,20 @@ defmodule AgenticAssistantPlatformVe.RAG.Retriever do
     |> Enum.map(fn {product, score} -> ProductResult.new(product, score, "lexical") end)
   end
 
-  defp maybe_vector_results(%Query{} = query, opts) do
-    if RetrievalScope.organization?(query.retrieval_scope) do
-      {[], %{"embedding_status" => "skipped", "embedding_skip_reason" => "organization_scope"}}
-    else
-      maybe_tenant_vector_results(query, opts)
-    end
-  end
+  defp maybe_vector_results(%Query{} = query, opts), do: maybe_tenant_vector_results(query, opts)
 
   defp maybe_tenant_vector_results(%Query{} = query, opts) do
-    cond do
-      is_nil(query.tenant_scope) ->
-        {[],
-         %{"embedding_status" => "skipped", "embedding_skip_reason" => "tenant_scope_missing"}}
+    if Keyword.get(opts, :use_embeddings, true) do
+      case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
+        {:ok, response} ->
+          [vector] = response.vectors
+          {vector_results(query, vector), %{"embedding_status" => "succeeded"}}
 
-      Keyword.get(opts, :use_embeddings, true) ->
-        case Embeddings.embed_texts(query.tenant_scope, [query.text_redacted], opts) do
-          {:ok, response} ->
-            [vector] = response.vectors
-            {vector_results(query, vector), %{"embedding_status" => "succeeded"}}
-
-          {:error, error} ->
-            {[],
-             %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
-        end
-
-      true ->
-        {[], %{"embedding_status" => "disabled"}}
+        {:error, error} ->
+          {[], %{"embedding_status" => "failed", "embedding_error_type" => to_error_type(error)}}
+      end
+    else
+      {[], %{"embedding_status" => "disabled"}}
     end
   end
 
@@ -414,30 +384,10 @@ defmodule AgenticAssistantPlatformVe.RAG.Retriever do
     |> where([_chunk, product], product.tenant_id == ^tenant_id)
   end
 
-  defp scope_chunk_products(queryable, %Query{
-         retrieval_scope: %RetrievalScope{
-           scope_type: "organization",
-           allowed_tenant_ids: tenant_ids
-         }
-       }) do
-    queryable
-    |> where([chunk, _product], chunk.tenant_id in ^tenant_ids)
-    |> where([_chunk, product], product.tenant_id in ^tenant_ids)
-  end
-
   defp scope_products(queryable, %Query{
          retrieval_scope: %RetrievalScope{scope_type: "tenant", tenant_id: tenant_id}
        }) do
     where(queryable, [product], product.tenant_id == ^tenant_id)
-  end
-
-  defp scope_products(queryable, %Query{
-         retrieval_scope: %RetrievalScope{
-           scope_type: "organization",
-           allowed_tenant_ids: tenant_ids
-         }
-       }) do
-    where(queryable, [product], product.tenant_id in ^tenant_ids)
   end
 
   defp to_error_type(%{type: type}) when is_atom(type), do: Atom.to_string(type)

@@ -1,6 +1,5 @@
 defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
   alias AgenticAssistantPlatformVe.Chat.PromptXml
-  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.PromptBudget
   alias AgenticAssistantPlatformVe.Tenants.AssistantProfile
 
   @default_character_budget 1_800
@@ -102,7 +101,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
     %{
       content: empty_to_nil(content),
       character_count: String.length(content),
-      token_estimate: PromptBudget.estimate_tokens(content),
+      token_estimate: estimate_tokens(content),
       character_budget: budget,
       truncated?: truncated?,
       warnings: warnings
@@ -232,4 +231,11 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
 
   defp empty_to_nil(""), do: nil
   defp empty_to_nil(value), do: value
+  # Preserve this display-only estimate independently of retired LLM routing.
+  defp estimate_tokens(content) do
+    case String.trim(content) do
+      "" -> 0
+      text -> max(div(String.length(text) + 3, 4), 1)
+    end
+  end
 end

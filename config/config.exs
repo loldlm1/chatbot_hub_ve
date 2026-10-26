@@ -7,98 +7,49 @@
 # General application configuration
 import Config
 
-# The project owns traces; third-party raw-content exporters stay disabled.
-config :req_llm, redact_context: true, debug: false
-config :beam_weaver, weave_scope: [endpoint: nil, api_key: nil], tracing: [exporter: nil]
+# Provider credentials are resolved explicitly for each tenant connection.
+config :req_llm, load_dotenv: false, redact_context: true
 
-config :phoenix, :filter_parameters, [
-  "password",
-  "token",
-  "secret",
-  "code",
-  "state",
-  "nonce",
-  "verifier",
-  "credential",
-  "authorization",
-  "assertion",
-  "message",
-  "content",
-  "prompt",
-  "instructions",
-  "input",
-  "output",
-  "arguments",
-  "context",
-  "metadata",
-  "query",
-  "q"
-]
+# Native graph/model/tool capture is disabled before the library's trace store.
+config :beam_weaver, :tracing, enabled: false, exporter: BeamWeaver.Tracing.Exporters.Noop
 
 config :agentic_assistant_platform_ve,
   ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]
 
 config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo,
-  types: AgenticAssistantPlatformVe.PostgrexTypes,
-  # Query parameters contain retained content; scoped telemetry supplies diagnostics.
-  log: false
+  types: AgenticAssistantPlatformVe.PostgrexTypes
 
 config :agentic_assistant_platform_ve, Oban,
   repo: AgenticAssistantPlatformVe.Repo,
   queues: [
-    agents: 55,
-    agent_children: 10,
-    runtime_maintenance: 2,
-    default: 10,
-    agent_memory: 2,
-    chat: 10,
+    chat: [limit: 10],
     catalog: 5,
     embeddings: 2,
-    llm_validation: 2,
-    summaries: 2,
+    provider_refresh: 2,
     usage: 5
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
     {Oban.Plugins.Cron,
      crontab: [
-       {"* * * * *", AgenticAssistantPlatformVe.RateLimitPruneWorker, queue: :usage},
+       {"* * * * *", AgenticAssistantPlatformVe.Chat.Workers.RecoveryWorker, queue: :usage},
        {"5 2 * * *", AgenticAssistantPlatformVe.Usage.Workers.DailyRollupWorker, queue: :usage},
        {"20 2 * * *", AgenticAssistantPlatformVe.Chat.Workers.RetentionWorker, queue: :usage},
        {"40 2 * * *", AgenticAssistantPlatformVe.Usage.Workers.PruneWorker, queue: :usage},
        {"50 2 * * *", AgenticAssistantPlatformVe.RAG.Workers.PruneTracesWorker, queue: :usage},
-       {"15 * * * *", AgenticAssistantPlatformVe.Workers.PruneAgentTraceContentWorker,
-        queue: :runtime_maintenance},
        {"0 3 * * *", AgenticAssistantPlatformVe.Integrations.Workers.PruneEventsWorker,
-        queue: :usage},
-       {"10 3 * * *", AgenticAssistantPlatformVe.AgentMemory.Workers.PruneMemoryWorker,
         queue: :usage}
      ]}
   ]
 
-config :agentic_assistant_platform_ve, :agent_memory,
-  derivation: [
+config :agentic_assistant_platform_ve, :providers,
+  concurrency: [global_limit: 50, per_tenant_limit: 5],
+  provider_pacing: [
     enabled: true,
-    max_events: 24,
-    max_input_tokens: 1_800,
-    max_output_tokens: 900,
-    retention_days: 30
-  ],
-  validation: [
-    enabled: true,
-    max_output_tokens: 900,
-    retention_days: 30
-  ],
-  summary: [
-    enabled: true,
-    async_min_events: 2,
-    max_events: 80
-  ],
-  dream: [
-    enabled: true,
-    delay_seconds: 60,
-    max_observations: 120
+    default_min_gap_ms: 0,
+    cooldown: [fallback_ms: 30_000, max_ms: 120_000],
+    providers: [openrouter: [min_gap_ms: 1_100]]
   ]
 
 config :agentic_assistant_platform_ve, :rag,
@@ -139,14 +90,9 @@ config :agentic_assistant_platform_ve, :rag,
     defn_options: [compiler: EXLA]
   ]
 
-config :agentic_assistant_platform_ve, :chat,
-  recent_message_retention_days: 30,
-  max_user_message_characters: 1_500,
-  max_assistant_message_characters: 2_000,
-  widget_turn_deadline_ms: 110_000
-
 config :agentic_assistant_platform_ve, :retention,
-  chat_message_retention_days: 30,
+  chat_message_retention_days: 7,
+  stale_session_retention_days: 7,
   usage_event_retention_days: 90,
   retrieval_trace_retention_days: 30,
   integration_event_retention_days: 90
@@ -154,15 +100,6 @@ config :agentic_assistant_platform_ve, :retention,
 config :agentic_assistant_platform_ve, :rate_limit,
   clean_period: :timer.minutes(1),
   key_older_than: :timer.hours(1)
-
-config :agentic_assistant_platform_ve, :widget_rate_limits,
-  session_create: [scale: :timer.minutes(1), limit: 10],
-  session_snapshot: [scale: :timer.minutes(1), limit: 60],
-  message_create: [scale: :timer.minutes(1), limit: 30],
-  message_stream: [scale: :timer.minutes(1), limit: 30],
-  message_session: [scale: :timer.minutes(1), limit: 10],
-  message_tenant: [scale: :timer.minutes(1), limit: 120],
-  auth_failure: [scale: :timer.minutes(1), limit: 5]
 
 config :sentry,
   before_send: {AgenticAssistantPlatformVe.Sentry, :before_send},
@@ -180,55 +117,8 @@ config :agentic_assistant_platform_ve,
 config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
-  render_errors: [
-    formats: [
-      html: AgenticAssistantPlatformVeWeb.ErrorHTML,
-      json: AgenticAssistantPlatformVeWeb.ErrorJSON
-    ],
-    layout: false
-  ],
-  pubsub_server: AgenticAssistantPlatformVe.PubSub,
-  live_view: [signing_salt: "tQw0DmIf"]
-
-# Configure the mailer
-#
-# By default it uses the "Local" adapter which stores the emails
-# locally. You can see the emails in your browser, at "/dev/mailbox".
-#
-# For production it's recommended to configure a different adapter
-# at the `config/runtime.exs`.
-config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Mailer,
-  adapter: Swoosh.Adapters.Local
-
-# Configure esbuild (the version is required)
-config :esbuild,
-  version: "0.25.4",
-  agentic_assistant_platform_ve: [
-    args:
-      ~w(js/app.js js/widget_loader.ts js/widget_frame.ts js/admin_assistant_frame.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
-    cd: Path.expand("../assets", __DIR__),
-    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
-  ]
-
-# Configure tailwind (the version is required)
-config :tailwind,
-  version: "4.1.12",
-  version_check: false,
-  path: Path.expand("../assets/node_modules/.bin/tailwindcss", __DIR__),
-  agentic_assistant_platform_ve: [
-    args: ~w(
-      --input=assets/css/app.css
-      --output=priv/static/assets/css/app.css
-    ),
-    cd: Path.expand("..", __DIR__)
-  ],
-  agentic_assistant_platform_ve_widget: [
-    args: ~w(
-      --input=assets/css/widget.css
-      --output=priv/static/assets/css/widget.css
-    ),
-    cd: Path.expand("..", __DIR__)
-  ]
+  render_errors: [formats: [json: AgenticAssistantPlatformVeWeb.ErrorJSON], layout: false],
+  pubsub_server: AgenticAssistantPlatformVe.PubSub
 
 # Configure Elixir's Logger
 config :logger, :default_formatter,

@@ -104,24 +104,6 @@ defmodule AgenticAssistantPlatformVe.Ecommerce do
 
   def resolve_connection_token(%Scope{} = scope, id), do: Credentials.resolve(scope, id)
 
-  @doc "Resolves one current endpoint/credential snapshot for TLS-only agent content calls."
-  def runtime_connection(%Scope{} = scope, id, opts \\ []) do
-    with {:ok, setting, token} <- Credentials.registration(scope, id),
-         %URI{scheme: "https", host: host, userinfo: nil, query: nil, fragment: nil}
-         when is_binary(host) and host != "" <- URI.parse(setting.base_url),
-         {:ok, connection} <-
-           build_connection(
-             scope,
-             setting,
-             token,
-             Keyword.take(opts, [:receive_timeout, :connect_timeout])
-           ) do
-      {:ok, connection}
-    else
-      _ -> {:error, :secure_connection_unavailable}
-    end
-  end
-
   def connection_credential_configured?(%Scope{} = scope, %ConnectionSetting{} = setting),
     do: Credentials.configured?(scope, setting)
 

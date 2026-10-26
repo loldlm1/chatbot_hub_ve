@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\n' 'Deployment is undefined. Configure and approve new HTTPS infrastructure before enabling a deployment command.' >&2
-exit 1

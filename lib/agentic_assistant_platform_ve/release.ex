@@ -4,6 +4,7 @@ defmodule AgenticAssistantPlatformVe.Release do
   installed.
   """
   alias AgenticAssistantPlatformVe.Accounts
+  alias AgenticAssistantPlatformVe.Seeds
 
   @app :agentic_assistant_platform_ve
 
@@ -23,7 +24,8 @@ defmodule AgenticAssistantPlatformVe.Release do
   def seed do
     load_app()
 
-    :ok
+    Seeds.run()
+    |> Seeds.print_summary()
   end
 
   def bootstrap do

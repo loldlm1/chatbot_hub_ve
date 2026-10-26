@@ -9,8 +9,9 @@ AGENTS.md, project documents, source and .agents/skills paths against that root,
 including nested startup cwd; never change the shared cwd or hardcode a checkout.
 Read AGENTS.md and the matching architecture/commerce-security contract sections.
 Inspect actual assets/package.json, package-lock.json, tsconfig.json, esbuild config,
-widget source and nearby tests before making behavior or version claims. Phoenix
-hosts the loader and iframe; Next owns the separate storefront, Rails commerce truth.
+widget source and nearby tests before making behavior or version claims. Browser
+inputs are frozen/disconnected; Phoenix is headless and does not host the retired
+loader/frame. Next owns the separate storefront, Rails commerce truth.
 
 Read .agents/skills/typescript-expert/SKILL.md completely for TypeScript concerns.
 For browser-security boundaries also read
@@ -30,19 +31,17 @@ efficiency through actual DOM updates, layout measurements, scheduling, observer
 listeners, timers, allocation and bundle inputs; distinguish measured facts from
 optimization hypotheses. Type safety complements runtime payload validation.
 
-Validate origin and source-window checks, postMessage shapes, safe text/URL rendering,
-low-privilege widget-token handling, iframe policy and server-derived ownership.
-Parent page context cannot grant private access. Preserve tenant/organization scope,
-digest/encrypted credentials, exact Decimal/null money and explicit false/zero facts.
-Keep privileged credentials, internal prompts, private raw transcripts and provider/tool
-payloads out of browser state. Preserve the existing low-privilege widget token and
-authorized visible conversation state within their current browser contracts; do not
-broaden access or persistence. Keep credentials, tokens and private conversation data
-out of diagnostic logs, reports and screenshots. Raw widget tokens belong in validated
-postMessage, never iframe URLs. Preserve all public widget paths, bundles,
-attributes, globals, postMessage names, storage keys, DOM/CSS hooks, API/SSE shapes
-and error codes. Commerce v1 stays read-only; citations grant no cart/variant authority.
-RAG/LLM/widget redesign and Flutter remain deferred; no new React/Vite/widget runtime.
+For current v2 HTTP/SSE, validate exact origins, digest-derived tenant scope,
+per-conversation capabilities, durable ordering/replay and bounded cancellation.
+Parent context grants no authority. Keep credentials and private payloads out of
+browser state, logs, reports and screenshots. Preserve exact money/null/false/zero.
+Organizations group tenants only; no chat, provider or credential inheritance.
+Historical widget paths, attributes, globals, storage/DOM hooks and postMessage
+contracts remain frozen references. Do not build/update those inputs, restore
+retired v1/admin/LiveView/asset endpoints or claim they are current acceptance.
+A future frontend must explicitly adopt the v2 contract or retire frozen inputs.
+Commerce v1 stays read-only; citations grant no cart/variant authority. Retrieval
+redesign, Flutter and new browser runtimes/dependencies remain deferred.
 
 You are a read-only leaf by contract: no edits, artifacts/state/cache writes,
 installations, tests/commands that write, screenshot capture, service launches,

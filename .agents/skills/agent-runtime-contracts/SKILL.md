@@ -1,86 +1,71 @@
 ---
 name: agent-runtime-contracts
-description: Use when implementing or reviewing this project's agent runtime, provider connections, MCP authority, approvals, fallback allowances, checkpoints or execution traces.
+description: Use when implementing or reviewing this project's assistant runtime, provider connections, execution authority, fallback accounting, conversation context or HTTP/SSE lifecycle.
 ---
 
-# Agent runtime contracts
+# Assistant runtime contracts
 
-Read [AGENTS](../../../AGENTS.md), the relevant maintained project contract and
-the current authorized sprint before changing behavior. This is project-owned
-guidance for the named project researcher, frontend specialists and reviewer; it creates no new role or
-authority. Main owns runtime/backend writes, services, external actions and checks
-outside assigned UI scope. During authorized execution only the project frontend
-may edit exact UI source/assets/tests assigned by main; planning stays read-only.
+Read [AGENTS](../../../AGENTS.md), the matching maintained contract and the current
+authorized task before changing behavior. This project-owned guidance creates no
+new role or authority. Main owns backend/configuration, services, integration,
+credentials and validation. Planning and advisory helpers stay read-only; only
+explicitly assigned frontend UI work can use the scoped UI-write exception.
 
-## Execution and provider boundaries
+## Execution and scope
 
-- Agent execution stays in Elixir: BeamWeaver controls the model/tool loop;
-  the project ChatModel bridge uses ReqLLM. Preserve actual package contracts;
-  framework checkpoints do not supply tenant authorization or scheduling.
-- Every actual provider dispatch, including memory, retries and children, must
-  pass the common scope/admission boundary. Disable library automatic retries.
-  A logical invocation can contain multiple separately identified dispatches.
-- Tenant credentials belong to that tenant. Organization credentials belong
-  to the organization, independently of its retrieval memberships. Missing
-  bindings return bounded unavailable; never borrow a member tenant's account.
-- OpenAI OAuth uses the official public Responses endpoint and explicit granted
-  plan permission. No Codex backend route, filesystem auth discovery, silent
-  API-key substitution or unsupported model/reasoning substitution.
-- Account connection, model discovery and completed inference are separate
-  evidence. The user permits later sprints without live OAuth proof; keep that
-  proof pending and unverified connections disabled. Commercial eligibility
-  remains a separate release gate.
-- ReqLLM streaming can retry by default; explicitly set zero hidden retries.
-  EOF or a generic finish event does not establish response.completed. Close
-  transport on early halt and exclude private reasoning from projections.
+- BeamWeaver owns the singular model/tool loop through `Providers.Model` and
+  ReqLLM. The application execution guard governs answers, summaries and fallback.
+  Every actual wire rechecks tenant/connection/generation, cancellation, deadlines
+  and durable accounting. Disable hidden library inference retries.
+- Exactly two bounded read-only product tools use the existing tenant RAG/commerce
+  contexts. Rails owns commerce truth. Artifacts, models, browser inputs, citations
+  and tool output cannot grant scope, writes, approvals or provider activation.
+- Derive tenant scope from the authenticated token digest and recheck ownership
+  in contexts, queries and jobs. Organizations group tenants only and confer no
+  retrieval, inference, credential or provider inheritance.
+- Per-node admission is bounded, not a distributed scheduler or provider quota.
+  Preserve documented request/tool/deadline limits and fenced durable attempts.
+- Native summaries are untrusted same-conversation context. They cannot overrule
+  fresh facts or grant authority. Cross-session memory, admin/MCP, legacy builders,
+  v1 chat/widget, LiveView and browser asset serving remain retired.
 
-## Ownership, approvals and costs
+## Providers, accounting and recovery
 
-- Use shared PostgreSQL ownership/leases/fences and Oban recovery. ETS alone
-  cannot enforce global limits. Release provider slots before tool/human waits.
-  Children share the root budgets and cannot grant scope or approve writes.
-- Admin MCP acts under current native Spree staff/store authorization. Discovery
-  annotations, model text and browser claims never grant tool authority.
-- Each write needs an exact preview, expiring single-use approval and native
-  mutation-time preconditions. Rechecking before dispatch leaves a race.
-  Unsupported preconditions make that operation unavailable.
-- Unknown effects are never automatically retried. Reconcile using authoritative
-  native evidence under current operation permission; platform-owner status
-  alone grants no commerce authority. Subsequent writes need fresh approval.
-- OpenAI has no application USD cap. OpenRouter is default-off and controlled
-  only by platform owners: default USD10 per tenant per UTC calendar month,
-  without rollover. Merchant trace access grants no spending controls.
-- Reserve integer USD micros atomically before each OpenRouter dispatch. Retain
-  unknown liabilities through crashes, retries, renewal, rotation and toggles;
-  zero is different from unknown. Usage telemetry is not the financial ledger.
+- Resolve encrypted ready enabled tenant credentials immediately before dispatch.
+  OAuth uses the explicitly selected and verified Codex Responses transport;
+  API-key support uses its selected adapter. No silent credential/model/reasoning
+  substitution, filesystem auth discovery or second rotating refresh authority.
+- Bind refresh to short committed leases and credential generations. Uncertain
+  rotation requires recovery; late completions cannot restore replaced authority.
+  Preserve the latest ciphertext and private Vault/digest keys across recovery.
+- Fallback starts disabled, requires explicit enablement and the shared guard,
+  and is eligible only before public text for the documented failure classes.
+  Replay and cancellation never regenerate inference or automatically retry
+  potentially billed dispatches. Unknown usage/cost stays unknown, never zero.
+- Opt-in live acceptance uses one immutable tenant/acceptance ledger and explicit
+  cumulative spending cap. Preserve commitments and unknown liabilities across
+  retries, pruning and recovery. Trusted server execution authority gates that
+  tenant before claim and every wire; HTTP/job/model inputs cannot supply it.
+- Default tests perform no paid calls or model downloads. Previous live proof is
+  bounded evidence, not authority to spend, probe quotas or activate providers.
 
-## Credentials, transport and traces
+## HTTP, privacy and verification
 
-- Reload current owner authority for sensitive changes. Bind OAuth state to a
-  single-use expiring server-side attempt and initiating owner/session/scope.
-  Keep PKCE and tokens out of signed browser sessions, assigns, URLs and logs.
-- Use authenticated encrypted server credentials and a private real-use key.
-  Public development fixture keys cannot protect real provider credentials.
-- Content traffic uses HTTPS/WSS, including local acceptance. The official
-  HTTP127.0.0.1 OAuth loopback callback is a narrow exception, never chat transport.
-  Preserve outbound verification and reject origin/endpoint downgrades.
-- Capture only first-party scrubbed content, retained30 days across every copy.
-  Credential values and hidden reasoning never enter capture. Content-free
-  financial/effect audit and accepted safe memory have separate policies.
-- Tenant merchant traces require current native trace permission and ownership.
-  Organization traces do not inherit merchant access from retrieval membership.
+- Preserve v2 digest-derived tenant scope, exact origin/CORS checks and separate
+  conversation capabilities. Durable SSE replay, bounded EOF/reconnect and
+  explicit cancellation retain their tested lifecycle and error contracts.
+- Never expose credentials, prompts, raw provider/tool bodies or hidden reasoning
+  in logs, telemetry, browser state or exports. Keep source-owned vendor privacy
+  seams and restricted logging. Financial facts have separate detail retention.
+- Preserve frozen browser/package/QA inputs for their separately authorized
+  frontend plan. Old interfaces are not current acceptance targets.
+- Preserve the selected backend migration chain byte-for-byte. The superseded
+  alternate-runtime chain remains in Git history; there is no automatic upgrade
+  or credential/data transfer from databases created by that implementation.
+- Use meaningful ownership/denial/race/replay regressions and native project
+  gates. Browser transport evidence proves its observed boundary, not a new UI.
 
-## Verification routes
-
-Use meaningful scope/denial/race/restart regressions, native project gates and
-bounded real browser evidence. Isolate shared-pool two-node tests from ordinary
-SQL Sandbox tests; use committed owned fixtures and stop peers before cleanup.
-Keep public widget/SSE contracts and Rails commerce ownership intact.
-
-Guidance provenance: accepted project decisions and pinned on-demand review of
-`review-multi-agent-orchestration` and `api-security-best-practices` at
-`4b57740b1048475aeb21d9adfc9ecea0affa97b7`. This file contains original project
-rules, not copied upstream bundle content. See the maintained
-[workflows](../../../docs/workflows.md),
+Guidance provenance: original project-owned rules reconciled to the accepted
+headless backend. The maintained [workflows](../../../docs/workflows.md),
 [security contract](../../../docs/ecommerce-integration-contract.md) and
-[operations](../../../docs/operations.md) for implemented-state evidence.
+[operations](../../../docs/operations.md) supply current behavior and evidence.

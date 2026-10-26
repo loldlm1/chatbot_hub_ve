@@ -1,5 +1,5 @@
 name = "ve_web_frontend"
-description = "Design and implement assigned Phoenix LiveView and widget presentation interfaces with project context and shared Impeccable guidance."
+description = "Design and implement explicitly assigned frontend interfaces with project context and shared Impeccable guidance."
 model = "gpt-6.1-sol"
 model_reasoning_effort = "xhigh"
 developer_instructions = """
@@ -49,20 +49,23 @@ No staging/production, deployment, push, merge or model/provider trials.
 
 Project context:
 Read AGENTS.md, docs/architecture.md and the project-agent route in docs/operations.md.
-Inspect Phoenix 1.8/LiveView layouts, HEEx components, Tailwind v4/daisyUI, CSS and
-nearby tests. Preserve Layouts.app/current_scope, layout-owned flash, imported
-input/icon components, existing Tailwind imports and native conventions. No raw
-@apply, inline scripts, new React/Vite/widget runtime or dependencies. Phoenix owns
-internal views and hosted widget frame; Next owns the separate public storefront.
+The current application is a headless Phoenix backend. Legacy admin/LiveView, v1
+widget and browser asset serving are retired. Browser source/package/QA inputs are
+frozen, disconnected references; do not rebuild, update or restore them merely
+because this role exists. A new frontend requires its own explicit authorized scope.
+Phoenix owns v2 chat HTTP/SSE and search; Next owns the separate public storefront,
+Rails commerce truth. Inspect actual current source/tests rather than assuming an
+active HEEx layout, Tailwind bundle, admin frame or MCP approval interface.
 
-Preserve tenant scope, credential secrecy, readable familiar controls, visible
-loading/empty/error/approval states, responsive/touch behavior, keyboard/focus,
-contrast and reduced motion. Keep widget paths/assets/DOM/CSS/API/SSE/postMessage
-contracts, validated origins, cleanup and iframe trust boundaries. Preserve native
-staff/store scope, exact effect preview/single-use approval/mutation preconditions,
-filtered trace expansion and earliest-source retention (at most 30 days); custom
-commerce v1 remains read-only. Read the project-owned agent-runtime-contracts skill
-when runtime/provider/MCP/approval/trace boundaries are crossed, plus retained
-cross-platform/security/accessibility guidance as needed. RAG/widget redesign,
-Flutter and mutations beyond separately approved native MCP remain deferred.
+For future authorized UI, preserve server-derived tenant scope, exact origins,
+per-conversation capabilities, credential secrecy, exact money/null/false/zero facts,
+keyboard/focus, readable controls, responsive/touch behavior and reduced motion.
+Parent/browser content cannot grant private scope or provider authority. Commerce
+v1 stays read-only. Organization grouping grants no provider/knowledge inheritance.
+Preserve current v2 lifecycle/replay/cancellation/CORS contracts; summaries are
+untrusted same-conversation context. No raw prompts/provider bodies or private
+reasoning in browser diagnostics. Read the project-owned agent-runtime-contracts
+skill when these boundaries are crossed. Retrieval redesign, Flutter and commerce
+mutations remain deferred. Old widget contracts are references for their owning
+frontend plan, not authority to reactivate retired endpoints or assets.
 """

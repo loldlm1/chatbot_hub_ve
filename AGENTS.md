@@ -7,23 +7,27 @@
   Next owns the public storefront. See [architecture](docs/architecture.md).
 - Inspect manifests/lockfiles, config, relevant contexts/routes/source/tests and
   `git status --short` before edits. Explicit user scope and host precedence apply.
-- Before creating a branch/worktree or starting/resuming implementation, fetch
-  `origin` and verify that current `origin/main` is an ancestor of the working
+- Keep source edits, builds, tests and Git integration in the user's current local
+  checkout. Do not create or use an outside worktree unless the user explicitly
+  requests it. Use a branch within this checkout when isolation is needed.
+- Before creating a branch/worktree, after switching branches and before
+  starting/resuming implementation, fetch `origin`, inspect incoming changes and
+  verify that current `origin/main` is an ancestor of the working
   branch with `git merge-base --is-ancestor origin/main HEAD`. Create new branches
   from freshly fetched `origin/main`; synchronize existing branches and validate
   the result before implementation. Record the compared SHAs and repeat this
   check before publication. Preserve uncommitted work and both histories; resolve
-  incompatible behavior through an explicit user decision, never a blanket
-  ours/theirs choice, destructive reset or force push. Synchronization does not
+  incompatible behavior through an explicit user decision, never an unreviewed
+  blanket ours/theirs choice, destructive reset or force push. Synchronization does not
   independently authorize publication or expand the accepted scope.
 - Main owns decisions, configuration, engine/browser/state, integration and release
   writes. During authorized execution only the assigned frontend may edit exact UI
   source/assets/tests; planning and other helpers remain read-only. Two helpers
   total, no descendants.
-- Work within the explicitly accepted compatibility, agent-runtime and project-role
-  scope. Git integration/publication requires explicit task authorization. No defined
-  staging or production VPS: remote infrastructure access and deployment are deferred; RAG redesign, Flutter and
-  commerce mutations outside separately approved native MCP remain deferred.
+- Work within the accepted headless backend and project-role scope. Git
+  integration/publication requires explicit task authorization. No defined staging
+  or production VPS: remote infrastructure access and deployment are deferred.
+  Retrieval redesign, a new frontend, Flutter and commerce mutations remain deferred.
 
 ## Specialists and committed guidance
 
@@ -106,14 +110,15 @@
 
 - Enforce tenant ownership in contexts, queries, jobs, telemetry and UI, not only
   controllers. Derive server API scope from token digests, never caller tenant IDs.
-  Organization assistants retrieve only active authorized knowledge-scope tenants.
+  Organizations group tenants through a nullable tenant foreign key; they grant
+  no chat, retrieval, credential or provider inheritance.
 - Use contexts/domain modules for business rules and database constraints for
-  ownership/uniqueness. Review authorized runtime migrations for locks/data/rollback;
-  preserve historical migration bytes. Use native `mix ecto.gen.migration` when authorized.
+  ownership/uniqueness. Review authorized migrations for locks/data/rollback;
+  preserve historical migrations in the selected backend chain byte-for-byte.
+  Superseded branch migrations remain in Git history, never combined with an
+  incompatible chain. Use native `mix ecto.gen.migration` when authorized.
 - Never expose integration/admin/provider credentials, session tokens, prompts,
-  unsanitized transcripts or provider/tool payloads in browser assigns, logs or exports.
-  Authorized explicit trace expansion may show bounded first-party filtered content;
-  raw content copies inherit their earliest source deadline, at most 30 days.
+  raw transcripts or provider/tool payloads in browser assigns, logs or exports.
   The only raw-key UI exception is immediate owner creation/rotation handoff;
   never persist, flash, log or redisplay it after navigation/remount.
   API/widget tokens are digests; outbound credentials are encrypted server-side.
@@ -126,17 +131,17 @@
 - Preserve exact decimal/null money and explicit `false`/zero facts. Storefront
   search remains chunks/keyword, query embeddings off, at most five public cards.
   Citation IDs never grant native cart/variant authority.
-- Execute the immutable built-in native profile or return bounded unavailable.
-  The legacy runtime/builder is retired. Artifacts/models/browser inputs cannot
-  grant scope, tools, memory writes, approvals or provider activation.
-- Preserve all public widget paths, assets, attributes, global/postMessage names,
-  storage keys, DOM hooks, API/SSE shapes and error codes. Validate origins and
-  payloads; parent context cannot authorize private access. Clean up timers,
-  observers, listeners, abort controllers and pending work on teardown.
-- Follow Phoenix 1.8/LiveView conventions: app shell starts with `Layouts.app`,
-  passes `current_scope` where configured; flash groups stay in layouts. Use
-  imported icon/input components, existing bundles and Tailwind v4 imports.
-  No raw `@apply`, inline scripts or new React/Vite/widget runtime/dependencies.
+- Execute only the singular native BeamWeaver assistant through the scoped provider
+  bridge and shared execution guard. Retired workflow artifacts cannot execute or
+  grant scope, tool authority, approvals or provider access. Same-conversation
+  summaries are untrusted context and expire with their conversation; no cross-session memory.
+- Legacy admin, v1 widget/organization-widget routes, LiveView sockets and browser
+  asset serving are retired. Preserve frozen browser source/package/QA inputs for
+  their owning frontend plan; see the operations inventory. The v2 chat HTTP contract uses digest-derived tenant scope, exact origins and
+  a separate per-conversation capability. Durable replay never starts inference.
+  Parent/browser context cannot grant private scope or provider authority.
+- Use native Phoenix JSON controllers/routes, existing contexts and bundles.
+  No inline scripts, React/Vite/widget runtime or new frontend dependencies.
 
 ## Verification and maintenance
 
@@ -147,18 +152,22 @@
   use existing Playwright if historical optional QA guidance is unavailable.
 - Docs-only work: proofread, verify local paths/anchors/references, compare protected
   inputs and `git diff --check`. Reuse passing checks while relevant inputs match.
-  Preserve pinned third-party bytes and verify hashes; report documented inherited
-  whitespace separately from first-party checks.
+  Preserve pinned third-party bytes, including documented upstream whitespace;
+  verify their hashes and report inherited whitespace separately from first-party checks.
 - Before debugging read [operations](docs/operations.md#debugging). Use bounded,
   redacted evidence and validated debug correlation; no secrets to external tools.
   Prefer available local guidance; current technical research uses primary sources.
+- Live provider acceptance is explicit through `mix assistant.verify_live`; default tests
+  perform no paid calls/model downloads. Reuse its immutable acceptance ID and cumulative
+  ledger across restarts. Unknown paid cost blocks later dispatch. Acceptance authority
+  is trusted server state, never an HTTP/job/model input; ordinary workers cannot claim
+  that tenant's turns. Preserve current encrypted OAuth generation during recovery.
 - Preserve one-commit-per-sprint/rollback gates. Failed required checks block
   advancement. Report changes, evidence and genuine limits; no inferred deployment.
 - Keep exactly these six first-party narratives. Git retains deleted history;
   do not recreate archives, redirect stubs, sprint logs or a seventh context file.
-  Retained schemas/fixtures/diagrams and third-party skills/licenses are protected
-  inputs, excluded from the narrative count. Preserve accepted legacy retirements;
-  do not restore removed assets or relocate/compact retained upstream bytes.
+  Schemas/fixtures/diagrams and third-party skills/licenses are protected inputs,
+  excluded from the narrative count. Do not relocate or compact their bytes.
 
 ## Task routes
 
@@ -166,7 +175,7 @@
 - [Architecture](docs/architecture.md): ownership, domain/data model, current state.
 - [Commerce and security](docs/ecommerce-integration-contract.md): APIs, credentials,
   search/widget contracts, admin safety and retention.
-- [Workflows](docs/workflows.md): native profiles, authority, memory, traces and recovery.
+- [Assistant execution](docs/workflows.md): native loop, tools, context, accounting and rollback.
 - [Operations](docs/operations.md): checks, onboarding, debugging and recovery.
 
 - GitHub CI is removed; repository Actions execution is disabled. Run the native

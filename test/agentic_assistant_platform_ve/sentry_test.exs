@@ -3,6 +3,17 @@ defmodule AgenticAssistantPlatformVe.SentryTest do
 
   alias AgenticAssistantPlatformVe.Sentry, as: AppSentry
 
+  test "conversation capabilities are redacted under headers and unstructured text" do
+    capability = "cvc_" <> String.duplicate("a", 43)
+
+    scrubbed =
+      AppSentry.scrub(%{headers: %{"x-conversation-capability" => capability}, note: capability})
+
+    refute inspect(scrubbed) =~ capability
+    {redacted, _} = AgenticAssistantPlatformVe.Chat.Redactor.redact("Dato " <> capability)
+    refute redacted =~ capability
+  end
+
   test "scrub/1 redacts sensitive keys and token-like strings" do
     event =
       AppSentry.scrub(%{

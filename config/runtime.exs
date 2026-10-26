@@ -1,11 +1,5 @@
 import Config
 
-config :agentic_assistant_platform_ve,
-       :widget_trusted_proxies,
-       System.get_env("WIDGET_TRUSTED_PROXY_CIDRS", "")
-       |> String.split(",", trim: true)
-       |> Enum.map(&String.trim/1)
-
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -23,16 +17,6 @@ config :agentic_assistant_platform_ve,
 # Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
 # script that automatically sets the env var above.
 port = String.to_integer(System.get_env("PORT", "4000"))
-
-if callback_port = System.get_env("ASSISTANT_OAUTH_LOOPBACK_PORT") do
-  case Integer.parse(callback_port) do
-    {value, ""} when value in 1024..65535 ->
-      config :agentic_assistant_platform_ve, :oauth_loopback_port, value
-
-    _ ->
-      raise "ASSISTANT_OAUTH_LOOPBACK_PORT must be a local port from 1024 to 65535"
-  end
-end
 
 if System.get_env("PHX_SERVER") do
   config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, server: true
@@ -87,6 +71,25 @@ rag_config =
     rag_config
   end
 
+bumblebee_config =
+  Enum.reduce(
+    [{"RAG_BUMBLEBEE_REVISION", :revision}, {"RAG_BUMBLEBEE_CACHE_DIR", :cache_dir}],
+    bumblebee_config,
+    fn {name, key}, config ->
+      case System.get_env(name) do
+        value when is_binary(value) and value != "" -> Keyword.put(config, key, value)
+        _ -> config
+      end
+    end
+  )
+
+bumblebee_config =
+  case System.get_env("RAG_BUMBLEBEE_OFFLINE") do
+    value when value in ~w(true 1 yes) -> Keyword.put(bumblebee_config, :offline, true)
+    value when value in ~w(false 0 no) -> Keyword.put(bumblebee_config, :offline, false)
+    _ -> bumblebee_config
+  end
+
 config :agentic_assistant_platform_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
 
 if sentry_dsn = System.get_env("SENTRY_DSN") do
@@ -95,10 +98,7 @@ if sentry_dsn = System.get_env("SENTRY_DSN") do
   config :sentry,
     dsn: sentry_dsn,
     environment_name: sentry_environment,
-    release:
-      System.get_env("SENTRY_RELEASE") ||
-        System.get_env("RELEASE_NAME") ||
-        System.get_env("KAMAL_VERSION")
+    release: System.get_env("SENTRY_RELEASE") || System.get_env("RELEASE_NAME")
 end
 
 if config_env() == :prod do
@@ -204,36 +204,4 @@ if config_env() == :prod do
   #       force_ssl: [hsts: true]
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
-
-  # ## Configuring the mailer
-  #
-  # In production you need to configure the mailer to use a different adapter.
-  # Here is an example configuration for Mailgun:
-  #
-  #     config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Mailer,
-  #       adapter: Swoosh.Adapters.Mailgun,
-  #       api_key: System.get_env("MAILGUN_API_KEY"),
-  #       domain: System.get_env("MAILGUN_DOMAIN")
-  #
-  # Most non-SMTP adapters require an API client. Swoosh supports Req, Hackney,
-  # and Finch out-of-the-box. This configuration is typically done at
-  # compile-time in your config/prod.exs:
-  #
-  #     config :swoosh, :api_client, Swoosh.ApiClient.Req
-  #
-  # See https://hexdocs.pm/swoosh/Swoosh.html#module-installation for details.
-end
-
-# Apply native TLS last, including after production endpoint defaults.
-if System.get_env("ASSISTANT_TLS_CERT") || System.get_env("ASSISTANT_TLS_KEY") do
-  case AgenticAssistantPlatformVe.AgentRuntime.Transport.endpoint_config(System.get_env()) do
-    {:ok, options} ->
-      config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint, options
-
-    {:error, _reason} ->
-      raise "assistant TLS requires certificate, private key, HTTPS public origin and valid PORT"
-  end
-else
-  config :agentic_assistant_platform_ve, AgenticAssistantPlatformVeWeb.Endpoint,
-    http: [port: port]
 end

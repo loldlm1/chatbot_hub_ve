@@ -1,7 +1,6 @@
 defmodule AgenticAssistantPlatformVe.Tenants do
   import Ecto.Query
 
-  alias AgenticAssistantPlatformVe.Assistants
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.AssistantProfile
   alias AgenticAssistantPlatformVe.Tenants.Scope
@@ -18,6 +17,7 @@ defmodule AgenticAssistantPlatformVe.Tenants do
   end
 
   def get_tenant!(id), do: Repo.get!(Tenant, id)
+  def get_tenant(id), do: Repo.get(Tenant, id)
 
   def get_tenant_by_public_id(public_id) when is_binary(public_id) do
     Repo.get_by(Tenant, public_id: public_id)
@@ -49,14 +49,6 @@ defmodule AgenticAssistantPlatformVe.Tenants do
 
   def scope_for_tenant(%Tenant{} = tenant), do: Scope.from_tenant(tenant)
 
-  def ensure_default_assistant(%Scope{} = scope) do
-    Assistants.ensure_default_tenant_assistant(scope)
-  end
-
-  def ensure_default_assistant(%Tenant{} = tenant) do
-    Assistants.ensure_default_tenant_assistant(tenant)
-  end
-
   def fetch_scope_by_public_id(public_id) do
     case get_tenant_by_public_id(public_id) do
       %Tenant{} = tenant -> {:ok, scope_for_tenant(tenant)}
@@ -64,13 +56,17 @@ defmodule AgenticAssistantPlatformVe.Tenants do
     end
   end
 
-  def ensure_active_scope(%Scope{} = scope) do
-    if Scope.active?(scope) do
-      {:ok, scope}
-    else
-      {:error, :tenant_inactive}
+  def ensure_active_scope(%Scope{tenant_id: id, tenant_public_id: public_id} = scope)
+      when is_integer(id) and id > 0 and is_binary(public_id) and byte_size(public_id) > 0 and
+             byte_size(public_id) <= 128 do
+    case Repo.get_by(Tenant, id: scope.tenant_id, public_id: scope.tenant_public_id) do
+      %Tenant{status: "active"} = tenant -> {:ok, scope_for_tenant(tenant)}
+      %Tenant{} -> {:error, :tenant_inactive}
+      nil -> {:error, :not_found}
     end
   end
+
+  def ensure_active_scope(_scope), do: {:error, :invalid_scope}
 
   def list_origins(%Scope{} = scope) do
     TenantOrigin

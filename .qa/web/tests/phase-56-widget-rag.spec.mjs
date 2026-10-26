@@ -4,7 +4,7 @@ const RUN_PHASE_56_WIDGET_RAG = process.env.PHASE56_WIDGET_RAG_QA === "true";
 const STORE_URL =
   process.env.WIDGET_ORIGIN ||
   process.env.BASE_URL ||
-  "https://localhost:4443";
+  "http://82.39.186.26:34159";
 const TENANT_PUBLIC_ID =
   process.env.WIDGET_TENANT_PUBLIC_ID ||
   process.env.TENANT_PUBLIC_ID ||

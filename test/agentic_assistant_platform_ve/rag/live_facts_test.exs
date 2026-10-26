@@ -4,117 +4,73 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFactsTest do
   import Mox
 
   alias AgenticAssistantPlatformVe.Catalog
-  alias AgenticAssistantPlatformVe.Assistants
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Ecommerce.LiveFact
   alias AgenticAssistantPlatformVe.RAG
   alias AgenticAssistantPlatformVe.RAG.LiveFacts
-  alias AgenticAssistantPlatformVe.Tenants
 
   setup :verify_on_exit!
 
-  test "runtime enrichment keeps connection identities distinct for the same external ID" do
-    scope = scope_fixture()
+  test "fresh ownership reread preserves current storefront and source projection with false and zero" do
+    scope = scope_fixture(name: "Original store")
 
-    a =
+    setting =
       connection_setting_fixture(scope,
-        source_store_id: "first",
-        raw_credential: "PRIVATE-FIRST-SYNTHETIC-TOKEN"
+        base_url: "http://127.0.0.1:4100",
+        source_store_id: "synthetic-store",
+        metadata: %{
+          "public_storefront_base_url" => "http://127.0.0.1:4101/old"
+        }
       )
 
-    b =
-      connection_setting_fixture(scope,
-        source_store_id: "second",
-        raw_credential: "PRIVATE-SECOND-SYNTHETIC-TOKEN"
+    product =
+      ecommerce_product(
+        external_id: "fresh_card",
+        name: "Producto sintético",
+        url: "http://127.0.0.1:4100/products/sintetico",
+        image_urls: ["http://127.0.0.1:4100/images/sintetico.jpg"]
       )
 
-    for {setting, name} <- [{a, "Zapatos rojos A"}, {b, "Zapatos rojos B"}] do
-      {:ok, {:inserted, _}} =
-        Catalog.upsert_product(scope, setting, ecommerce_product(external_id: "same", name: name),
-          enqueue_chunk_index?: false
-        )
-    end
+    {:ok, {:inserted, _}} = Catalog.upsert_product(scope, setting, product)
+    {:ok, context} = RAG.retrieve_products(scope, "Producto sintético", use_embeddings: false)
 
-    {:ok, context} =
-      RAG.retrieve_products(scope, "zapatos rojos", use_chunks: true, use_embeddings: false)
+    {:ok, _} =
+      AgenticAssistantPlatformVe.Tenants.update_tenant(
+        AgenticAssistantPlatformVe.Tenants.get_tenant!(scope.tenant_id),
+        %{name: "Current store"}
+      )
 
-    assert length(context.results) == 2
+    {:ok, _} =
+      AgenticAssistantPlatformVe.Ecommerce.update_connection_setting(scope, setting, %{
+        metadata: %{"public_storefront_base_url" => "http://127.0.0.1:4101/current"}
+      })
 
-    expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :live_facts, 2, fn connection,
-                                                                                 products,
-                                                                                 _ ->
-      assert [%{external_id: "same"}] = products
-
-      case connection.metadata.connection_setting_id do
-        id when id == a.id ->
-          assert connection.token == "PRIVATE-FIRST-SYNTHETIC-TOKEN"
-
-          {:ok,
-           [
-             %LiveFact{
-               external_id: "same",
-               updated_at: ~U[2026-10-23 00:00:00Z],
-               price: "0.00",
-               currency: "USD",
-               in_stock: false,
-               available: false,
-               purchasable: false
-             }
-           ]}
-
-        id when id == b.id ->
-          assert connection.token == "PRIVATE-SECOND-SYNTHETIC-TOKEN"
-
-          {:ok,
-           [
-             %LiveFact{
-               external_id: "same",
-               updated_at: ~U[2026-10-23 00:00:00Z],
-               price: nil,
-               currency: "USD",
-               in_stock: true
-             }
-           ]}
-      end
+    expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :live_facts, fn _, _, _ ->
+      {:ok,
+       [
+         %LiveFact{
+           external_id: "fresh_card",
+           currency: "VES",
+           price: "0.00",
+           in_stock: false,
+           available: false,
+           purchasable: false,
+           updated_at: DateTime.utc_now(:second)
+         }
+       ]}
     end)
 
-    assert {:ok, enriched} = LiveFacts.enrich_retrieved(scope, context)
-    assert enriched.live_facts_status == "succeeded"
-    by_store = Map.new(enriched.citations, &{&1.source_store_id, &1})
-    assert by_store["first"].price == "0.00"
-    assert by_store["first"].in_stock == false
-    assert by_store["second"].price == nil
-    assert by_store["second"].in_stock == true
-  end
+    assert {:ok, enriched} = LiveFacts.enrich(scope, context, setting, "synthetic-token")
+    assert [citation] = enriched.citations
+    assert citation.url == "http://127.0.0.1:4101/current/products/sintetico"
+    assert citation.image_url == "http://127.0.0.1:4100/images/sintetico.jpg"
+    assert citation.store_name == "Current store"
+    assert citation.source_store_id == "synthetic-store"
+    assert citation.source_label =~ "Current store"
+    assert citation.source_label =~ "synthetic-store"
+    assert citation.price == "0.00"
 
-  test "runtime enrichment rejects foreign input before credential lookup or HTTP" do
-    scope = scope_fixture()
-    setting = connection_setting_fixture(scope)
-
-    {:ok, {:inserted, _}} =
-      Catalog.upsert_product(scope, setting, ecommerce_product(name: "Zapatos rojos"),
-        enqueue_chunk_index?: false
-      )
-
-    {:ok, context} = RAG.retrieve_products(scope, "zapatos rojos", use_embeddings: false)
-
-    assert {:error, :evidence_scope_unavailable} =
-             LiveFacts.enrich_retrieved(scope_fixture(), context)
-  end
-
-  test "runtime enrichment denies HTTP source endpoints before sending sensitive data" do
-    scope = scope_fixture()
-    setting = connection_setting_fixture(scope, base_url: "http://insecure.example.com")
-
-    {:ok, {:inserted, _}} =
-      Catalog.upsert_product(scope, setting, ecommerce_product(name: "Zapatos rojos"),
-        enqueue_chunk_index?: false
-      )
-
-    {:ok, context} = RAG.retrieve_products(scope, "zapatos rojos", use_embeddings: false)
-    assert {:ok, enriched} = LiveFacts.enrich_retrieved(scope, context)
-    assert enriched.live_facts_status == "failed"
-    assert hd(enriched.citations).facts_source == "catalog"
+    assert citation.in_stock == false and citation.available == false and
+             citation.purchasable == false
   end
 
   test "enrich/5 merges live facts into citations with an explicit runtime token" do
@@ -203,106 +159,5 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFactsTest do
 
     assert {:ok, enriched} = LiveFacts.enrich(scope, context, setting, [])
     assert enriched.live_facts_status == "partial"
-  end
-
-  test "enrich/3 groups organization live facts by tenant connection and degrades partial failures" do
-    tenant = tenant_fixture(name: "Principal")
-    member_tenant = tenant_fixture(name: "Sucursal")
-    outside_tenant = tenant_fixture(name: "Outside")
-    scope = Tenants.scope_for_tenant(tenant)
-    member_scope = Tenants.scope_for_tenant(member_tenant)
-    outside_scope = Tenants.scope_for_tenant(outside_tenant)
-    organization = organization_fixture()
-
-    organization_tenant_fixture(organization, tenant)
-    organization_tenant_fixture(organization, member_tenant)
-    {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
-    knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
-    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant.id)
-    {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, member_tenant.id)
-    assert {:ok, runtime_scope} = RuntimeScope.from_organization(organization)
-
-    setting =
-      connection_setting_fixture(scope,
-        raw_credential: "test-live-facts-principal-token",
-        source_store_id: "principal"
-      )
-
-    member_setting =
-      connection_setting_fixture(member_scope,
-        raw_credential: "test-live-facts-member-token",
-        source_store_id: "member"
-      )
-
-    outside_setting =
-      connection_setting_fixture(outside_scope,
-        raw_credential: "test-live-facts-outside-token",
-        source_store_id: "outside"
-      )
-
-    assert {:ok, {:inserted, _document}} =
-             Catalog.upsert_product(
-               scope,
-               setting,
-               ecommerce_product(external_id: "prod_principal", name: "Zapatos rojos")
-             )
-
-    assert {:ok, {:inserted, _document}} =
-             Catalog.upsert_product(
-               member_scope,
-               member_setting,
-               ecommerce_product(external_id: "prod_member", name: "Zapatos rojos sucursal")
-             )
-
-    assert {:ok, {:inserted, _document}} =
-             Catalog.upsert_product(
-               outside_scope,
-               outside_setting,
-               ecommerce_product(external_id: "prod_outside", name: "Zapatos rojos externo")
-             )
-
-    assert {:ok, context} =
-             RAG.retrieve_products(runtime_scope, "zapatos rojos",
-               use_chunks: false,
-               use_embeddings: false
-             )
-
-    expect(AgenticAssistantPlatformVe.Ecommerce.MockProvider, :live_facts, 2, fn connection,
-                                                                                 products,
-                                                                                 _opts ->
-      case connection.token do
-        "test-live-facts-principal-token" ->
-          assert [%{external_id: "prod_principal"}] = products
-
-          {:ok,
-           [
-             %LiveFact{
-               external_id: "prod_principal",
-               sku: "SKU-prod_principal",
-               in_stock: true,
-               purchasable: true,
-               available: true,
-               currency: "VES",
-               price: "100.00",
-               updated_at: ~U[2026-05-08 00:00:00Z]
-             }
-           ]}
-
-        "test-live-facts-member-token" ->
-          assert [%{external_id: "prod_member"}] = products
-          {:error, :timeout}
-      end
-    end)
-
-    assert {:ok, enriched} = LiveFacts.enrich(runtime_scope, context, live_facts_limit: 5)
-
-    assert enriched.live_facts_status == "partial"
-    facts_by_product = Map.new(enriched.results, &{&1.product.external_id, &1.live_fact})
-    assert facts_by_product["prod_principal"].price == "100.00"
-    assert facts_by_product["prod_member"] == nil
-    refute Map.has_key?(facts_by_product, "prod_outside")
-    assert enriched.prompt_text =~ "<source_store_id>principal</source_store_id>"
-    assert enriched.prompt_text =~ "<store_name>Principal</store_name>"
-    refute enriched.prompt_text =~ "test-live-facts"
   end
 end

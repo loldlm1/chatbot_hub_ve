@@ -55,7 +55,7 @@ async function installMockWidgetApi(page: Page, options: MockOptions = {}) {
         session: {
           id: sessionId,
           status: "active",
-          origin: "https://store.example.test",
+          origin: "http://store.example.test",
           metadata: {},
           last_seen_at: now,
           expires_at: expiresAt
@@ -277,7 +277,7 @@ async function openWidgetAndSend(page: Page) {
           type: "aapv:init",
           tenantPublicId,
           widgetToken: "aapv_wgt_mock_sprint_7",
-          parentUrl: "https://store.example.test/products/sprint-7",
+          parentUrl: "http://store.example.test/products/sprint-7",
           pageTitle: "Sprint 7 product",
           parentViewport: {
             width: viewport.width,

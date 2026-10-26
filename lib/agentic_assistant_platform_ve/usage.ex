@@ -1,51 +1,57 @@
 defmodule AgenticAssistantPlatformVe.Usage do
+  @moduledoc "Tenant-scoped domain event counts and retained aggregates. Model accounting lives in Assistant.Audit."
   import Ecto.Query
-
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Integrations.Event, as: IntegrationEvent
   alias AgenticAssistantPlatformVe.RAG.RetrievalTrace
-  alias AgenticAssistantPlatformVe.Repo
-  alias AgenticAssistantPlatformVe.Tenants
+  alias AgenticAssistantPlatformVe.{Repo, Tenants}
   alias AgenticAssistantPlatformVe.Tenants.Scope
-  alias AgenticAssistantPlatformVe.Usage.DailyRollup
-  alias AgenticAssistantPlatformVe.Usage.EconomicsCalculator
-  alias AgenticAssistantPlatformVe.Usage.Event
-  alias AgenticAssistantPlatformVe.Usage.Pricing
-  alias AgenticAssistantPlatformVe.Usage.PricingScenario
-
+  alias AgenticAssistantPlatformVe.Usage.{DailyRollup, Event}
   @rollup_conflict_target [:tenant_id, :date, :event_type, :source, :status, :provider, :model]
 
   def record_event(%Scope{} = scope, attrs) when is_map(attrs) or is_list(attrs) do
-    attrs =
-      attrs
-      |> Map.new()
-      |> stringify_keys()
-      |> Map.put("tenant_id", scope.tenant_id)
-      |> Map.put_new("occurred_at", utc_now())
-      |> normalize_defaults()
+    with {:ok, _tenant} <- Tenants.ensure_active_scope(scope) do
+      attrs =
+        attrs
+        |> Map.new()
+        |> stringify_keys()
+        |> Map.put("tenant_id", scope.tenant_id)
+        |> Map.put_new("occurred_at", utc_now())
+        |> normalize_defaults()
 
-    %Event{}
-    |> Event.changeset(attrs)
-    |> Repo.insert()
-    |> case do
-      {:ok, event} ->
-        emit_usage_telemetry(event)
-        {:ok, event}
+      %Event{}
+      |> Event.changeset(attrs)
+      |> Repo.insert(
+        on_conflict: :nothing,
+        conflict_target:
+          {:unsafe_fragment, "(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL"},
+        log: false,
+        telemetry_event: nil
+      )
+      |> case do
+        {:ok, %Event{id: nil}} ->
+          case Repo.get_by(
+                 Event,
+                 [tenant_id: scope.tenant_id, idempotency_key: attrs["idempotency_key"]],
+                 log: false,
+                 telemetry_event: nil
+               ) do
+            %Event{} = existing -> {:ok, existing}
+            nil -> {:error, :idempotency_conflict_not_found}
+          end
 
-      {:error, changeset} = error ->
-        if idempotency_conflict?(changeset) do
-          {:ok,
-           Repo.get_by(Event,
-             tenant_id: scope.tenant_id,
-             idempotency_key: attrs["idempotency_key"]
-           )}
-        else
+        {:ok, event} ->
+          emit_usage_telemetry(event)
+          {:ok, event}
+
+        error ->
           error
-        end
+      end
     end
   end
 
-  def record_message(%Scope{} = scope, %Message{} = message) do
+  def record_message(%Scope{} = scope, %Message{} = message)
+      when scope.tenant_id == message.tenant_id do
     record_event(scope, %{
       event_type: "chat.message",
       source: "chat",
@@ -59,82 +65,10 @@ defmodule AgenticAssistantPlatformVe.Usage do
     })
   end
 
-  @doc "Records one actual native send; financial truth remains the reservation ledger."
-  def record_agent_dispatch(
-        %AgenticAssistantPlatformVe.AgentRuntime.Inference.Dispatch{} = dispatch
-      ) do
-    alias AgenticAssistantPlatformVe.AgentRuntime.{Run, Scope, Inference.Dispatches}
+  def record_message(%Scope{}, %Message{}), do: {:error, :forbidden}
 
-    case Repo.get(Run, dispatch.run_id, log: false) do
-      %Run{tenant_id: tenant_id, organization_id: nil} = run when is_integer(tenant_id) ->
-        with {:ok, row} <- Dispatches.get(Scope.of(run), dispatch.id) do
-          scope = Tenants.get_tenant!(tenant_id) |> Tenants.scope_for_tenant()
-
-          upsert_agent_event(scope, %{
-            event_type: "agent.dispatch",
-            source: "agent_runtime",
-            status: native_dispatch_status(row),
-            occurred_at: DateTime.truncate(row.sent_at || dispatch.inserted_at, :second),
-            idempotency_key: "agent_dispatch:#{row.id}",
-            reference_type: "agent_dispatch",
-            reference_public_id: row.id,
-            provider: row.provider,
-            model: row.model,
-            llm_attempt_count: 1,
-            input_tokens: row.input_tokens || 0,
-            output_tokens: row.output_tokens || 0,
-            provider_actual_cost_micros: row.provider_actual_cost_micros || 0,
-            metadata: %{
-              "usage_source" => row.usage_source,
-              "input_usage_known" => not is_nil(row.input_tokens),
-              "output_usage_known" => not is_nil(row.output_tokens),
-              "cost_known" => not is_nil(row.provider_actual_cost_micros),
-              "background" => row.background,
-              "purpose" => row.purpose,
-              "accounting_status" => row.accounting_status
-            }
-          })
-        else
-          _ -> {:ok, :skipped}
-        end
-
-      _ ->
-        {:ok, :skipped}
-    end
-  end
-
-  defp upsert_agent_event(scope, attrs) do
-    attrs =
-      attrs
-      |> Map.put(:tenant_id, scope.tenant_id)
-      |> Map.update!(:metadata, &Map.put(&1, "source", "native_dispatch"))
-
-    %Event{}
-    |> Event.changeset(attrs)
-    |> Repo.insert(
-      on_conflict:
-        {:replace,
-         [
-           :status,
-           :input_tokens,
-           :output_tokens,
-           :provider_actual_cost_micros,
-           :metadata,
-           :updated_at
-         ]},
-      conflict_target:
-        {:unsafe_fragment, "(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL"},
-      returning: true,
-      log: false
-    )
-  end
-
-  defp native_dispatch_status(%{outcome: "completed"}), do: "succeeded"
-  defp native_dispatch_status(%{outcome: "quota"}), do: "rate_limited"
-  defp native_dispatch_status(%{outcome: nil}), do: "skipped"
-  defp native_dispatch_status(_), do: "failed"
-
-  def record_retrieval(%Scope{} = scope, %RetrievalTrace{} = trace) do
+  def record_retrieval(%Scope{} = scope, %RetrievalTrace{} = trace)
+      when scope.tenant_id == trace.tenant_id do
     record_event(scope, %{
       event_type: "rag.retrieval",
       source: "rag",
@@ -153,7 +87,10 @@ defmodule AgenticAssistantPlatformVe.Usage do
     })
   end
 
-  def record_integration_event(%Scope{} = scope, %IntegrationEvent{} = event) do
+  def record_retrieval(%Scope{}, %RetrievalTrace{}), do: {:error, :forbidden}
+
+  def record_integration_event(%Scope{} = scope, %IntegrationEvent{} = event)
+      when scope.tenant_id == event.tenant_id do
     record_event(scope, %{
       event_type: "integration.event",
       source: "integration",
@@ -172,6 +109,8 @@ defmodule AgenticAssistantPlatformVe.Usage do
     })
   end
 
+  def record_integration_event(%Scope{}, %IntegrationEvent{}), do: {:error, :forbidden}
+
   def list_daily_rollups(%Scope{} = scope, opts \\ []) do
     DailyRollup
     |> where([rollup], rollup.tenant_id == ^scope.tenant_id)
@@ -179,77 +118,6 @@ defmodule AgenticAssistantPlatformVe.Usage do
     |> order_by([rollup], desc: rollup.date, asc: rollup.source, asc: rollup.event_type)
     |> limit(^Keyword.get(opts, :limit, 30))
     |> Repo.all()
-  end
-
-  def message_economics(%Scope{} = scope, opts \\ []),
-    do: __MODULE__.NativeEconomics.load({:tenant, scope.tenant_id}, opts)
-
-  def global_message_economics(opts \\ []), do: __MODULE__.NativeEconomics.load(:global, opts)
-
-  def calculator_defaults(opts \\ []) do
-    pricing = opts |> Keyword.get(:pricing, Pricing.default_pricing())
-    economics = global_message_economics(pricing: pricing)
-    EconomicsCalculator.default_inputs(economics.averages, pricing)
-  end
-
-  def calculator(attrs, opts \\ []) when is_map(attrs) do
-    pricing = opts |> Keyword.get(:pricing, Pricing.default_pricing())
-    defaults = calculator_defaults(pricing: pricing)
-    attrs = Map.merge(defaults, stringify_keys(attrs))
-
-    %{
-      baseline: global_message_economics(pricing: pricing),
-      pricing: pricing,
-      result: EconomicsCalculator.calculate(attrs)
-    }
-  end
-
-  def list_pricing_scenarios do
-    PricingScenario
-    |> order_by([scenario], asc: scenario.provider, asc: scenario.model, asc: scenario.name)
-    |> Repo.all()
-  end
-
-  def get_pricing_scenario!(id), do: Repo.get!(PricingScenario, id)
-
-  def change_pricing_scenario(%PricingScenario{} = scenario, attrs \\ %{}) do
-    PricingScenario.changeset(scenario, attrs)
-  end
-
-  def create_pricing_scenario(attrs) do
-    Repo.transaction(fn ->
-      attrs = Map.new(attrs)
-      maybe_deactivate_route_scenarios(attrs)
-
-      %PricingScenario{}
-      |> PricingScenario.changeset(attrs)
-      |> Repo.insert()
-      |> case do
-        {:ok, scenario} -> scenario
-        {:error, changeset} -> Repo.rollback(changeset)
-      end
-    end)
-    |> unwrap_transaction()
-  end
-
-  def update_pricing_scenario(%PricingScenario{} = scenario, attrs) do
-    Repo.transaction(fn ->
-      attrs =
-        scenario
-        |> pricing_scenario_attrs()
-        |> Map.merge(stringify_keys(attrs))
-
-      maybe_deactivate_route_scenarios(attrs, scenario.id)
-
-      scenario
-      |> PricingScenario.changeset(attrs)
-      |> Repo.update()
-      |> case do
-        {:ok, scenario} -> scenario
-        {:error, changeset} -> Repo.rollback(changeset)
-      end
-    end)
-    |> unwrap_transaction()
   end
 
   def rollup_date(%Date{} = date, opts \\ []) do
@@ -278,54 +146,41 @@ defmodule AgenticAssistantPlatformVe.Usage do
     start_at = DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
     end_at = DateTime.add(start_at, 1, :day)
 
+    rows =
+      Event
+      |> where([event], event.tenant_id == ^tenant_id)
+      |> where([event], event.occurred_at >= ^start_at and event.occurred_at < ^end_at)
+      |> group_by([event], [
+        event.tenant_id,
+        event.event_type,
+        event.source,
+        event.status,
+        event.provider,
+        event.model
+      ])
+      |> select([event], %{
+        tenant_id: event.tenant_id,
+        date: type(^date, :date),
+        event_type: event.event_type,
+        source: event.source,
+        status: event.status,
+        provider: event.provider,
+        model: event.model,
+        event_count: count(event.id),
+        message_count: coalesce(sum(event.message_count), 0),
+        llm_attempt_count: coalesce(sum(event.llm_attempt_count), 0),
+        retrieval_count: coalesce(sum(event.retrieval_count), 0),
+        integration_event_count: coalesce(sum(event.integration_event_count), 0),
+        input_tokens: coalesce(sum(event.input_tokens), 0),
+        output_tokens: coalesce(sum(event.output_tokens), 0),
+        estimated_cost_micros: coalesce(sum(event.estimated_cost_micros), 0),
+        provider_actual_cost_micros: coalesce(sum(event.provider_actual_cost_micros), 0),
+        error_count: filter(count(event.id), event.status == "failed"),
+        rate_limited_count: filter(count(event.id), event.status == "rate_limited")
+      })
+      |> Repo.all()
+
     Repo.transaction(fn ->
-      lock_key = "usage-rollup:#{tenant_id}:#{Date.to_iso8601(date)}"
-
-      Ecto.Adapters.SQL.query!(
-        Repo,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        [lock_key],
-        log: false
-      )
-
-      rows =
-        Event
-        |> where([event], event.tenant_id == ^tenant_id)
-        |> where([event], event.occurred_at >= ^start_at and event.occurred_at < ^end_at)
-        |> group_by([event], [
-          event.tenant_id,
-          event.event_type,
-          event.source,
-          event.status,
-          event.provider,
-          event.model
-        ])
-        |> select([event], %{
-          tenant_id: event.tenant_id,
-          date: type(^date, :date),
-          event_type: event.event_type,
-          source: event.source,
-          status: event.status,
-          provider: event.provider,
-          model: event.model,
-          event_count: count(event.id),
-          message_count: coalesce(sum(event.message_count), 0),
-          llm_attempt_count: coalesce(sum(event.llm_attempt_count), 0),
-          retrieval_count: coalesce(sum(event.retrieval_count), 0),
-          integration_event_count: coalesce(sum(event.integration_event_count), 0),
-          input_tokens: coalesce(sum(event.input_tokens), 0),
-          output_tokens: coalesce(sum(event.output_tokens), 0),
-          estimated_cost_micros: coalesce(sum(event.estimated_cost_micros), 0),
-          provider_actual_cost_micros:
-            fragment("COALESCE(SUM(?), 0)::bigint", event.provider_actual_cost_micros),
-          error_count: filter(count(event.id), event.status == "failed"),
-          rate_limited_count: filter(count(event.id), event.status == "rate_limited")
-        })
-        |> Repo.all()
-
-      from(rollup in DailyRollup, where: rollup.tenant_id == ^tenant_id and rollup.date == ^date)
-      |> Repo.delete_all(log: false)
-
       Enum.reduce(rows, 0, fn attrs, count ->
         attrs =
           attrs
@@ -357,16 +212,21 @@ defmodule AgenticAssistantPlatformVe.Usage do
   end
 
   def prune_events_before(cutoff, opts \\ []) do
-    query =
-      Event
-      |> where([event], event.occurred_at < ^cutoff)
-      |> maybe_scope_tenant(opts)
-
-    if Keyword.get(opts, :dry_run, false) do
-      {:ok, Repo.aggregate(query, :count, :id)}
+    if Keyword.has_key?(opts, :tenant_id) and
+         not (is_integer(opts[:tenant_id]) and opts[:tenant_id] > 0) do
+      {:error, :invalid_scope}
     else
-      {count, _rows} = Repo.delete_all(query)
-      {:ok, count}
+      query =
+        Event
+        |> where([event], event.occurred_at < ^cutoff)
+        |> maybe_scope_tenant(opts)
+
+      if Keyword.get(opts, :dry_run, false) do
+        {:ok, Repo.aggregate(query, :count, :id)}
+      else
+        {count, _rows} = Repo.delete_all(query)
+        {:ok, count}
+      end
     end
   end
 
@@ -384,43 +244,6 @@ defmodule AgenticAssistantPlatformVe.Usage do
       {_key, _value}, query ->
         query
     end)
-  end
-
-  defp maybe_deactivate_route_scenarios(attrs, exclude_id \\ nil) do
-    attrs = stringify_keys(attrs)
-
-    if attrs["active"] in [true, "true"] do
-      query =
-        PricingScenario
-        |> where([scenario], scenario.provider == ^attrs["provider"])
-        |> where([scenario], scenario.model == ^attrs["model"])
-
-      query =
-        if is_integer(exclude_id) do
-          where(query, [scenario], scenario.id != ^exclude_id)
-        else
-          query
-        end
-
-      Repo.update_all(query, set: [active: false])
-    end
-  end
-
-  defp unwrap_transaction({:ok, result}), do: {:ok, result}
-  defp unwrap_transaction({:error, changeset}), do: {:error, changeset}
-
-  defp pricing_scenario_attrs(%PricingScenario{} = scenario) do
-    %{
-      "name" => scenario.name,
-      "provider" => scenario.provider,
-      "model" => scenario.model,
-      "currency" => scenario.currency,
-      "input_micros_per_million" => scenario.input_micros_per_million,
-      "output_micros_per_million" => scenario.output_micros_per_million,
-      "margin_benefit_percent" => scenario.margin_benefit_percent,
-      "active" => scenario.active,
-      "metadata" => scenario.metadata
-    }
   end
 
   defp maybe_scope_tenant(query, opts) do
@@ -446,17 +269,6 @@ defmodule AgenticAssistantPlatformVe.Usage do
   defp usage_status("failed"), do: "failed"
   defp usage_status("ignored"), do: "skipped"
   defp usage_status(_status), do: "succeeded"
-
-  defp idempotency_conflict?(changeset) do
-    Enum.any?(changeset.errors, fn
-      {_field, {_message, opts}} ->
-        opts[:constraint] == :unique and
-          opts[:constraint_name] == "usage_events_tenant_idempotency_key_index"
-
-      _other ->
-        false
-    end)
-  end
 
   defp emit_usage_telemetry(%Event{} = event) do
     AgenticAssistantPlatformVe.Telemetry.execute(

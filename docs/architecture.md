@@ -6,7 +6,7 @@
 | --- | --- |
 | `spree_store_ve` | Rails commerce/admin/API, native catalog and variant IDs, media, money, fiscal records |
 | `spree-storefront-FE` | Next public storefront and PDF presentation; server-side commerce/search adapters |
-| `agentic_assistant_platform_ve` | Phoenix assistant/chat/search/widget, scoped derived knowledge, native agents and diagnostics |
+| `agentic_assistant_platform_ve` | Phoenix assistant/chat/search, scoped derived knowledge and safe accounting |
 
 Resolve independent repositories from the umbrella or maintained worktrees;
 relative sibling paths inside an isolated worktree may not contain all three.
@@ -19,25 +19,24 @@ examples do not authorize adding their frameworks, services or dependencies.
 
 ## Domain and trust model
 
-- Core contexts: `Accounts`, `Tenants`, `ApiKeys`, `Chat`, `AgentRuntime`, `RAG`, `Usage`,
-  `Audit`; commerce-specific contexts: `Ecommerce`, `Catalog`, `Integrations`.
-- Organizations and tenants have explicit memberships; this is not a single
-  tenant-owner foreign key. Assistants have a tenant or organization owner,
-  never both. Organization assistants search only active authorized knowledge
-  scopes/memberships; request parameters cannot widen them.
-- Contexts and database queries enforce ownership. Jobs carry trusted owner
-  identity and reestablish scope; controller/UI gating alone is insufficient.
-- Organization provider credentials stay separate from tenant credentials.
-  Live-fact requests are grouped by owning tenant and connection, with bounded
-  fan-out. Cross-owner shared caches must include effective scope/configuration.
-- Active internal owner operators administer the platform. Historical admin/
-  viewer role tables are not the current access policy.
+- Core contexts: `Accounts`, `Tenants`, `Organizations`, `ApiKeys`, `Providers`,
+  singular `Assistant`, `Chat`, `RAG`, `Usage` and `Audit`. `Ecommerce`, `Catalog`
+  and `Integrations` own derived commerce knowledge and synchronization.
+- A tenant has zero or one organization through `tenants.organization_id`.
+  Organization grouping grants no inference, retrieval or credential inheritance.
+- Contexts and queries enforce fresh tenant ownership. Digest credentials select
+  server scope; request parameters and model arguments cannot widen it.
+- One tenant connection selects OpenAI OAuth or API-key mode. An explicitly enabled
+  OpenRouter connection can provide one eligible fallback before visible text.
+  Auth/scope/tool denials never trigger fallback; partial answers never splice providers.
+- Active owner operators use the same scoped durable Chat service after fresh
+  owner authorization and explicit tenant selection. Broad management UI/API is deferred.
 
 ## Data and execution
 
-PostgreSQL owns durable state: tenants/organizations/assistants, digest tokens,
-encrypted outbound credentials, conversations and safe memory, derived catalog,
-RAG chunks, native runs/checkpoints/dispatches, allowance reservations, usage and audit records.
+PostgreSQL owns tenants and organization groups, digest tokens, encrypted provider
+and commerce credentials, redacted conversations and same-session summaries,
+derived catalog/RAG chunks and traces, domain usage and safe run/request audit.
 Extensions are `vector`, `pg_trgm`, `citext`, `pgcrypto`; Ecto constraints enforce
 ownership and uniqueness. Oban handles durable external work and pruning.
 
@@ -54,69 +53,81 @@ Local deterministic document embeddings are distinct from query embeddings.
 Cache identity includes effective owner and embedding mode. Other chat retrieval
 paths may use their configured embeddings/live-fact enrichment.
 
-`Req` implements outbound commerce/provider adapters behind behaviours. Mox and
-Bypass provide isolated test boundaries. Native inference admission owns every
-actual send, operational budgets and conservative financial settlement.
-BeamWeaver manages the model/tool loop through the project ReqLLM bridge.
-Accepted memory is durable and scoped in PostgreSQL. See [workflows](workflows.md).
+`Req` implements outbound adapters behind behaviours; Mox/Bypass isolate tests.
+BeamWeaver owns the model/tool loop and summarization. ReqLLM owns transport only.
+The shared application guard bounds all answer/summary/fallback dispatches,
+per-node admission, deadlines, cancellation and safe accounting. PostgreSQL owns
+accepted conversation state; BeamWeaver has no durable checkpoint/memory store.
+See [execution and context](workflows.md).
 
-## Browser boundaries
+## HTTP and browser boundaries
 
-Phoenix LiveView owns the internal admin UI. The storefront widget is a small
-loader plus platform-hosted iframe: parent CSS/context cannot grant private
-access. Widget token/origin checks, API/SSE contracts and teardown cleanup are
-public compatibility boundaries. The separate private admin frame pins one configured
-Rails HTTPS parent, uses one-use bootstrap proofs over exact-origin/source
-postMessage, and holds its assistant capability only in frame memory. Platform
-owners inspect scoped runs through `/admin/agent-runs`; merchants require current
-native trace permission for their exact tenant/store. See the
-[contract](ecommerce-integration-contract.md).
+The backend currently serves health/status, scoped storefront search and catalog
+callbacks. Admin/v1 widget controllers, views, LiveView sockets and static asset
+serving are retired. The v2 chat API exposes the durable assistant service with
+widget-key scope, exact origins and a per-conversation capability. Redacted events
+commit before content-free notification; subscribers catch up from owned durable
+rows. Reconnect never regenerates an answer. No request falls back to a canned or
+legacy widget response.
 
-Next calls Phoenix search server-side. Custom `spree_product_<integer>` citation
-IDs are distinct from native Store API v3 product/variant IDs. Search cards are
-navigation-only; native detail resolves variants and retains commerce behavior.
+Next still calls Phoenix search server-side. Custom `spree_product_<integer>`
+citation IDs remain distinct from native Store API v3 product/variant IDs.
+Search cards are navigation-only; Rails retains commerce authority.
+
+The old Workflow/Assistants/AgentMemory/organization-widget/custom-LLM domains,
+exclusive workers, catalogs, analytics and seed imports are retired together.
+Historical migrations are preserved; the terminal migration drops their 37 tables
+in explicit FK order without CASCADE and restores mandatory tenant ownership on
+Chat and retrieval traces. It refuses organization-owned retained rows. Bootstrap
+uses a fresh owned target, preserving the matched pre-conversion DB for rollback.
+
+Frozen browser inputs are disconnected, listed exactly in
+[operations](operations.md#disconnected-frontend-inputs). They remain for the
+future frontend owner; their preservation is not a claim that the removed
+LiveView dependencies or old endpoints still support those bundles/tests.
 
 ## Implemented state and limits
 
-- Technical rename and chunk/keyword search are implemented. Four named native
-  project roles select seven pinned upstream skill bundles plus the project-owned
-  runtime-contract skill. Frontend may edit exact assigned authorized UI; planning
-  and three advisors remain read-only. Main owns decisions/config/engine/browser/
-  state/release and final acceptance; at most two helpers run concurrently. Actual
-  native role/model/effort/local-skill and image-open evidence is required; parsed
-  configuration alone proves neither.
-  See the [agent guide](../AGENTS.md) and
+- BeamWeaver 1.0.0 runs the singular assistant through ReqLLM 1.29.0. Exactly two
+  bounded read-only tools expose scoped search and fresh product facts. Every native
+  search retains tenant/session/input provenance and one domain usage event.
+- Chat persists accepted input plus its Oban job atomically, reserves reply sequence
+  slots, serializes conversation execution and fences retries/cancellation by
+  immutable generation. Accepted reply/summary/version updates commit together.
+  The chat queue is enabled after durable transport verification. Lost workers
+  settle bounded accounting and terminal state without automatically replaying a
+  potentially billed request. Earlier orphan attempts cannot overwrite a live retry.
+- Native same-conversation summarization keeps a recent window under conservative
+  input estimates. Summaries cannot override current facts or grant authority.
+  Safe runs/request accounting separates selected and provider-reported models, unknown usage/cost and explicit zero,
+  independently of seven-day conversation detail; no raw prompt/provider body capture.
+  Capability digests, durable attempt events, read-time expiry and scoped pruning
+  protect anonymous history. A lean session identity can outlive expired detail.
+- Encrypted tenant provider connections have one primary mode and a fallback that
+  starts disabled. OAuth refresh uses short committed leases and generation fencing;
+  uncertain rotation cannot supply credentials. Dedicated local OAuth import/refresh
+  was verified. Genuine OAuth streaming/tools, native summary, enabled/disabled
+  OpenRouter fallback, real cancellation and local semantic retrieval passed the
+  bounded synthetic acceptance matrix on 2026-10-26.
+  Quota/reset capability is unavailable on the selected transport. An opt-in acceptance
+  tenant has a permanent scoped spending ledger and requires trusted execution authority
+  before claim and every wire, including native summaries and fallback.
+- Technical rename and chunk/keyword search are implemented. Seven pinned upstream
+  skills plus project-owned runtime guidance support four distinct project roles:
+  Phoenix researcher, platform reviewer, widget TypeScript and web frontend.
+  Planning and three advisors stay read-only; frontend may edit only explicitly
+  assigned authorized UI. Main owns backend/configuration/engine/browser/state,
+  integration and final acceptance; at most two helpers run concurrently. Previous
+  role/login evidence predates headless retirement; changed profiles require fresh
+  native discovery before activation claims. No new frontend is authorized. See the
+  [agent guide](../AGENTS.md) and
   [visual review workflow](operations.md#project-agent-and-visual-review-checks).
-- The storefront cutover uses one immutable BeamWeaver profile, fenced native
-  runs/checkpoints, strict catalog evidence and compatible Chat/widget entrypoints.
-  Legacy LLM orchestration, provider parsers, builder/compiler, assignment/eval
-  controls, model probes, obsolete tables and diagnostic exports are retired.
-- Native background memory derivation/acceptance shares the same provider,
-  admission, fencing and financial boundary. Deterministic summaries and scoped
-  accepted memory remain; expired sources cannot promote new derived content.
-- Provider connections and completed exact profile proofs are separate evidence.
-  Official Sign in with ChatGPT uses public Responses. Unverified OAuth connections
-  remain disabled; commercial eligibility and actual model/reasoning availability
-  are external gates. Owner-requested durable renewal clears old proofs and
-  requires fresh exact-profile verification; idle readiness expires automatically.
-  Explicit API keys and owner-enabled OpenRouter use the same
-  application boundary without borrowing another owner's credentials or funds.
-- Scoped diagnostics project native runs and actual sends. Usage/cost retain
-  unknowns and coverage. Durable usage jobs cannot undo the financial ledger.
-- The built-in admin profile uses native BeamWeaver planning, foreground read-only
-  children and per-call review. Per-staff Spree OAuth/PKCE and current native
-  authorization bind every protected read, turn and tool to its store and tenant.
-  Exact single-use approvals and durable effect holds protect qualified MCP writes.
-  The private frame and owner/merchant trace projections capture only bounded,
-  scrubbed first-party content. Copies inherit the earliest source expiry; pruning
-  preserves native effect receipts, financial liabilities and accepted safe memory.
-  Native Rails dashboard mounting and two-node 55-root capacity are validated
-  locally with synthetic inference. Saved OAuth completed exact Luna/low and
-  Sol/medium proofs, grounded widget retrieval and native MCP product reads locally
-  on 2026-10-24; actual provider capacity remains unverified.
-- RAG redesign and Flutter remain future work. Spree 6 rc4 and native SDK 2 rc4
-  retain release-candidate limits. No staging/production VPS, deployment,
-  external-provider throughput SLA or new semantic-search quality claim exists.
+- Protected historical workflow schemas/examples/diagrams remain byte-for-byte
+  as retired, non-executable reference inputs. They cannot authorize runtime adoption.
+- A new frontend, broad management API, retrieval redesign, hosted trace export,
+  commerce mutations and deployment remain deferred. No defined staging/production
+  VPS or remote publication is established by local backend acceptance.
 
-[Operations](operations.md) records bounded local evidence and recovery prerequisites.
-Historical prose remains in Git; no maintained archive or extra context tree exists.
+[Operations](operations.md) records the bounded local acceptance outcome and
+recovery prerequisites. Historical prose is available through Git, not a second
+maintained archive or context tree.

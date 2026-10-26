@@ -7,10 +7,7 @@ defmodule AgenticAssistantPlatformVe.Application do
 
   @impl true
   def start(_type, _args) do
-    # ReqLLM's non-debug error logs include raw provider bodies and headers.
-    # Suppress its modules, including async transport tasks, before any dispatch.
-    Logger.put_application_level(:req_llm, :none)
-    AgenticAssistantPlatformVeWeb.Plugs.WidgetClientIP.validate_config!()
+    :ok = AgenticAssistantPlatformVe.Providers.LogFilter.install()
 
     children =
       [
@@ -18,14 +15,29 @@ defmodule AgenticAssistantPlatformVe.Application do
         AgenticAssistantPlatformVe.Vault,
         AgenticAssistantPlatformVe.Repo,
         {Oban, Application.fetch_env!(:agentic_assistant_platform_ve, Oban)},
-        AgenticAssistantPlatformVe.AgentRuntime.RecoveryScheduler,
         {AgenticAssistantPlatformVe.RateLimit,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rate_limit)},
+        {Task.Supervisor,
+         name: AgenticAssistantPlatformVe.Assistant.CleanupSupervisor, max_children: 50},
+        {Registry, keys: :unique, name: AgenticAssistantPlatformVe.Chat.ActiveTurns},
+        Supervisor.child_spec(
+          {Task.Supervisor,
+           name: AgenticAssistantPlatformVe.Chat.StreamSupervisor, max_children: 100},
+          id: AgenticAssistantPlatformVe.Chat.StreamSupervisor
+        ),
+        AgenticAssistantPlatformVe.Providers.Admission,
+        Supervisor.child_spec(
+          {AgenticAssistantPlatformVe.Providers.Admission,
+           name: AgenticAssistantPlatformVe.Chat.StreamAdmission,
+           global_limit: 100,
+           per_tenant_limit: 10},
+          id: AgenticAssistantPlatformVe.Chat.StreamAdmission
+        ),
+        AgenticAssistantPlatformVe.Providers.Cooldown,
         {AgenticAssistantPlatformVe.RAG.Cache,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rag)[:retrieval_cache] || []}
       ]
       |> Kernel.++(AgenticAssistantPlatformVe.RAG.Embeddings.Serving.children())
-      |> Kernel.++(AgenticAssistantPlatformVe.AgentRuntime.Inference.OAuthLoopback.children())
       |> Kernel.++([
         {DNSCluster,
          query: Application.get_env(:agentic_assistant_platform_ve, :dns_cluster_query) || :ignore},

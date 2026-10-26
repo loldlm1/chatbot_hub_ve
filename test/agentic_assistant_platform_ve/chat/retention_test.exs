@@ -6,7 +6,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RetentionTest do
   alias AgenticAssistantPlatformVe.Chat.Retention
   alias AgenticAssistantPlatformVe.Chat.Session
 
-  test "run/1 clears expired bodies while preserving identities and expires stale sessions tenant-safely" do
+  test "run/1 deletes expired messages and expires stale sessions tenant-safely" do
     scope = scope_fixture()
     other_scope = scope_fixture()
     session = chat_session_fixture(scope)
@@ -35,8 +35,7 @@ defmodule AgenticAssistantPlatformVe.Chat.RetentionTest do
     assert {:ok, %{expired_messages: 1, expired_sessions: 1}} =
              Retention.run(now: cutoff, tenant_id: scope.tenant_id)
 
-    assert Repo.get!(Message, message.id).content_redacted == ""
-    assert Repo.get!(Message, message.id).metadata == %{}
+    assert Repo.get(Message, message.id) == nil
     assert Repo.get(Message, other_message.id)
     assert Repo.get(Session, session.id).status == "expired"
     assert Repo.get(Session, other_session.id).status == "active"

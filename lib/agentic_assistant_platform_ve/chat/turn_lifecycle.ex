@@ -1,662 +1,313 @@
 defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
-  @moduledoc """
-  Tenant-scoped persistence transitions for widget chat turns.
+  @moduledoc "Generation-fenced tenant turns and atomic accepted conversation state."
+  import Ecto.Query
+  alias AgenticAssistantPlatformVe.{Repo, Tenants}
 
-  This module owns durable turn state changes. The public `AgenticAssistantPlatformVe.Chat`
-  facade remains responsible for orchestration and event broadcasting.
-  """
+  alias AgenticAssistantPlatformVe.Chat.{
+    EventStore,
+    Message,
+    MessageStore,
+    Redactor,
+    Session,
+    SessionStore,
+    Turn,
+    TurnStore
+  }
 
-  alias AgenticAssistantPlatformVe.Chat.Message
-  alias AgenticAssistantPlatformVe.Chat.ToolActivity
-  alias AgenticAssistantPlatformVe.Chat.Turn
-  alias AgenticAssistantPlatformVe.AgentMemory.Workers.IngestTurnWorker
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-  alias AgenticAssistantPlatformVe.AgentRuntime.Inference.Error, as: LLMError
-  alias AgenticAssistantPlatformVe.Repo
-  alias AgenticAssistantPlatformVe.Tenants.Scope
-  import Ecto.Query, only: [from: 2]
+  alias AgenticAssistantPlatformVe.Chat.Workers.TurnDeadlineWorker
+  @private [log: false, telemetry_event: nil, timeout: 3_000]
+  @reasons ~w(provider_unavailable provider_timeout rate_limited provider_cooldown output_limit cancelled forbidden request_limit accounting_unavailable invalid_provider_response tenant_inactive deadline_exceeded context_limit summary_unavailable invalid_tool_call input_limit execution_failed event_unavailable stale_attempt stale_conversation session_expired session_closed worker_lost ambiguous_send)
 
-  @cancellation_metadata_keys ~w(
-    cancellation_checkpoint
-    cancellation_requested
-    cancellation_requested_at
-    cancellation_settled_at
-    cancellation_source
-  )
-
-  def ensure_tenant(%Scope{} = scope, %Turn{} = turn) do
-    if turn.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
-  end
-
-  def ensure_scope(%Scope{} = scope, %Turn{} = turn), do: ensure_tenant(scope, turn)
-
-  def ensure_scope(%RuntimeScope{} = scope, %Turn{} = turn) do
-    if runtime_turn?(scope, turn), do: :ok, else: {:error, :not_found}
-  end
-
-  def preload(%Turn{} = turn) do
-    retained =
-      from(m in Message,
-        where: m.retention_until > ^DateTime.utc_now(:second) and m.content_redacted != ""
-      )
-
-    Repo.preload(turn, [:session, user_message: retained, assistant_message: retained],
-      force: true
-    )
-  end
-
-  def requeue_failed(%Scope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = turn <- preload(turn),
-         %Message{} <- turn.user_message,
-         true <- turn.status in ["failed", "cancelled"] do
-      turn
-      |> Turn.update_changeset(%{
-        status: "queued",
-        public_status: "searching",
-        retry_count: turn.retry_count + 1,
-        error_type: nil,
-        error_message: nil,
-        started_at: nil,
-        deadline_at: nil,
-        completed_at: nil,
-        metadata:
-          turn.metadata
-          |> Kernel.||(%{})
-          |> clear_failure_metadata()
-          |> clear_cancellation_metadata()
-          |> ToolActivity.clear_metadata()
-      })
-      |> Repo.update()
-      |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
-      end
-    else
-      nil -> {:error, :turn_not_retryable}
-      false -> {:error, :turn_not_retryable}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def requeue_failed(%RuntimeScope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = turn <- preload(turn),
-         %Message{} <- turn.user_message,
-         true <- turn.status in ["failed", "cancelled"] do
-      turn
-      |> Turn.update_changeset(%{
-        status: "queued",
-        public_status: "searching",
-        retry_count: turn.retry_count + 1,
-        error_type: nil,
-        error_message: nil,
-        started_at: nil,
-        deadline_at: nil,
-        completed_at: nil,
-        metadata:
-          turn.metadata
-          |> Kernel.||(%{})
-          |> clear_failure_metadata()
-          |> clear_cancellation_metadata()
-          |> ToolActivity.clear_metadata()
-      })
-      |> Repo.update()
-      |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
-      end
-    else
-      nil -> {:error, :turn_not_retryable}
-      false -> {:error, :turn_not_retryable}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def mark_running(%Scope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = turn <- preload(turn),
-         true <- turn.status in ["queued", "failed"] do
-      now = utc_now()
-
-      turn
-      |> Turn.update_changeset(%{
-        status: "running",
-        public_status: "searching",
-        started_at: now,
-        deadline_at: deadline_at(now),
-        completed_at: nil,
-        error_type: nil,
-        error_message: nil,
-        metadata:
-          turn.metadata
-          |> Kernel.||(%{})
-          |> clear_failure_metadata()
-          |> clear_cancellation_metadata()
-          |> ToolActivity.clear_metadata()
-      })
-      |> Repo.update()
-      |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
-      end
-    else
-      false -> {:skip, preload(turn)}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def mark_running(%RuntimeScope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = turn <- preload(turn),
-         true <- turn.status in ["queued", "failed"] do
-      now = utc_now()
-
-      turn
-      |> Turn.update_changeset(%{
-        status: "running",
-        public_status: "searching",
-        started_at: now,
-        deadline_at: deadline_at(now),
-        completed_at: nil,
-        error_type: nil,
-        error_message: nil,
-        metadata:
-          turn.metadata
-          |> Kernel.||(%{})
-          |> clear_failure_metadata()
-          |> clear_cancellation_metadata()
-          |> ToolActivity.clear_metadata()
-      })
-      |> Repo.update()
-      |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
-      end
-    else
-      false -> {:skip, preload(turn)}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def request_cancellation(scope, turn, opts \\ [])
-
-  def request_cancellation(%Scope{} = scope, %Turn{} = turn, opts) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_tenant(scope, current_turn) do
+  def claim(scope, identity, expected_generation \\ nil, expected_retry_count \\ nil) do
+    with_locked(scope, identity, fn session, turn ->
       cond do
-        current_turn.status == "cancelled" ->
-          {:ok, preload(current_turn), :noop}
+        not is_nil(expected_retry_count) and turn.retry_count != expected_retry_count ->
+          Repo.rollback(:stale_attempt)
 
-        terminal?(current_turn) ->
-          {:ok, preload(current_turn), :noop}
+        not is_nil(expected_generation) and turn.attempt_generation != expected_generation ->
+          Repo.rollback(:stale_attempt)
 
-        current_turn.status == "queued" ->
-          case do_mark_cancelled(current_turn, opts) do
-            {:ok, turn} -> {:ok, turn, :cancelled}
-            {:error, _reason} = error -> error
-          end
+        turn.status == "running" ->
+          Repo.rollback(:already_running)
 
-        current_turn.status == "running" ->
-          metadata = put_cancellation_request(current_turn.metadata || %{}, opts)
+        turn.status != "queued" ->
+          Repo.rollback(:terminal_turn)
 
-          current_turn
-          |> Turn.update_changeset(%{metadata: metadata})
-          |> Repo.update()
-          |> case do
-            {:ok, turn} -> {:ok, preload(turn), :requested}
-            {:error, _reason} = error -> error
-          end
+        turn.attempt_generation >= 1000 ->
+          Repo.rollback(:attempt_limit)
+
+        earlier_pending?(turn) ->
+          Repo.rollback(:turn_pending)
 
         true ->
-          {:ok, preload(current_turn), :noop}
-      end
-    end
-  end
+          now = SessionStore.utc_now()
 
-  def request_cancellation(%RuntimeScope{} = scope, %Turn{} = turn, opts) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_scope(scope, current_turn) do
-      cond do
-        current_turn.status == "cancelled" ->
-          {:ok, preload(current_turn), :noop}
+          turn =
+            turn
+            |> Ecto.Changeset.change(
+              status: "running",
+              public_status: "thinking",
+              attempt_generation: turn.attempt_generation + 1,
+              conversation_version: session.conversation_version,
+              started_at: now,
+              deadline_at: DateTime.add(now, 120, :second)
+            )
+            |> Repo.update!(@private)
 
-        terminal?(current_turn) ->
-          {:ok, preload(current_turn), :noop}
-
-        current_turn.status == "queued" ->
-          case do_mark_cancelled(current_turn, opts) do
-            {:ok, turn} -> {:ok, turn, :cancelled}
-            {:error, _reason} = error -> error
+          case TurnDeadlineWorker.enqueue(
+                 turn.tenant_id,
+                 turn.id,
+                 turn.attempt_generation,
+                 turn.deadline_at
+               ) do
+            {:ok, %Oban.Job{conflict?: false}} -> :ok
+            _ -> Repo.rollback(:enqueue_failed)
           end
 
-        current_turn.status == "running" ->
-          metadata = put_cancellation_request(current_turn.metadata || %{}, opts)
-
-          current_turn
-          |> Turn.update_changeset(%{metadata: metadata})
-          |> Repo.update()
-          |> case do
-            {:ok, turn} -> {:ok, preload(turn), :requested}
-            {:error, _reason} = error -> error
-          end
-
-        true ->
-          {:ok, preload(current_turn), :noop}
+          turn = EventStore.insert!(scope, session, turn, "turn.started", %{})
+          {turn, snapshot!(scope, session, turn)}
       end
-    end
-  end
-
-  def mark_cancelled(scope, turn, opts \\ [])
-
-  def mark_cancelled(%Scope{} = scope, %Turn{} = turn, opts) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_tenant(scope, current_turn) do
-      cond do
-        current_turn.status == "cancelled" ->
-          {:ok, preload(current_turn)}
-
-        current_turn.status in ["queued", "running"] ->
-          do_mark_cancelled(current_turn, opts)
-
-        true ->
-          {:ok, preload(current_turn)}
-      end
-    end
-  end
-
-  def mark_cancelled(%RuntimeScope{} = scope, %Turn{} = turn, opts) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_scope(scope, current_turn) do
-      cond do
-        current_turn.status == "cancelled" ->
-          {:ok, preload(current_turn)}
-
-        current_turn.status in ["queued", "running"] ->
-          do_mark_cancelled(current_turn, opts)
-
-        true ->
-          {:ok, preload(current_turn)}
-      end
-    end
-  end
-
-  def cancellation_requested?(%Turn{} = turn) do
-    cancellation_requested_metadata?(turn.metadata || %{}) or turn.status == "cancelled"
-  end
-
-  def cancellation_requested?(%Scope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_tenant(scope, current_turn) do
-      cancellation_requested?(current_turn)
-    else
-      _error -> false
-    end
-  end
-
-  def cancellation_requested?(%RuntimeScope{} = scope, %Turn{} = turn) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_scope(scope, current_turn) do
-      cancellation_requested?(current_turn)
-    else
-      _error -> false
-    end
-  end
-
-  def cancellation_requested_metadata?(metadata) when is_map(metadata) do
-    metadata["cancellation_requested"] == true or metadata[:cancellation_requested] == true
-  end
-
-  def cancellation_requested_metadata?(_metadata), do: false
-
-  def update_public_status(scope, turn, public_status, metadata \\ %{})
-
-  def update_public_status(%Scope{} = scope, %Turn{} = turn, public_status, metadata) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_tenant(scope, current_turn) do
-      if terminal?(current_turn) do
-        {:ok, preload(current_turn)}
-      else
-        current_turn
-        |> Turn.update_changeset(%{
-          public_status: public_status,
-          metadata: public_status_metadata(current_turn.metadata || %{}, public_status, metadata)
-        })
-        |> Repo.update()
-        |> case do
-          {:ok, turn} -> {:ok, preload(turn)}
-          error -> error
-        end
-      end
-    end
-  end
-
-  def update_public_status(%RuntimeScope{} = scope, %Turn{} = turn, public_status, metadata) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         :ok <- ensure_scope(scope, current_turn) do
-      if terminal?(current_turn) do
-        {:ok, preload(current_turn)}
-      else
-        current_turn
-        |> Turn.update_changeset(%{
-          public_status: public_status,
-          metadata: public_status_metadata(current_turn.metadata || %{}, public_status, metadata)
-        })
-        |> Repo.update()
-        |> case do
-          {:ok, turn} -> {:ok, preload(turn)}
-          error -> error
-        end
-      end
-    end
-  end
-
-  def mark_completed(
-        %Scope{} = scope,
-        %Turn{} = turn,
-        %Message{} = assistant_message,
-        opts
-      ) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         true <- completable?(current_turn, turn) do
-      current_turn
-      |> Turn.update_changeset(%{
-        assistant_message_id: assistant_message.id,
-        status: "completed",
-        public_status: "completed",
-        completed_at: utc_now(),
-        error_type: nil,
-        error_message: nil,
-        metadata:
-          current_turn.metadata
-          |> Kernel.||(%{})
-          |> clear_failure_metadata()
-          |> ToolActivity.clear_metadata()
-          |> put_runtime_warnings(Keyword.get(opts, :runtime_warnings, []))
-      })
-      |> Repo.update()
-      |> case do
-        {:ok, turn} ->
-          turn = preload(turn)
-          _ignored = enqueue_memory_ingestion(turn)
-          {:ok, turn}
-
-        error ->
-          error
-      end
-    else
-      false -> {:ok, preload(Repo.reload!(turn))}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def mark_completed(
-        %RuntimeScope{} = scope,
-        %Turn{} = turn,
-        %Message{} = assistant_message,
-        opts
-      ) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         true <- completable?(current_turn, turn) do
-      current_turn
-      |> Turn.update_changeset(%{
-        assistant_message_id: assistant_message.id,
-        status: "completed",
-        public_status: "completed",
-        completed_at: utc_now(),
-        error_type: nil,
-        error_message: nil,
-        metadata:
-          current_turn.metadata
-          |> Kernel.||(%{})
-          |> clear_failure_metadata()
-          |> ToolActivity.clear_metadata()
-          |> put_runtime_warnings(Keyword.get(opts, :runtime_warnings, []))
-      })
-      |> Repo.update()
-      |> case do
-        {:ok, turn} -> {:ok, preload(turn)}
-        error -> error
-      end
-    else
-      false -> {:ok, preload(Repo.reload!(turn))}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  defp completable?(%Turn{status: "running"}, _started_turn), do: true
-
-  defp completable?(_current_turn, _started_turn), do: false
-
-  defp enqueue_memory_ingestion(%Turn{status: "completed", tenant_id: tenant_id, id: turn_id}) do
-    case IngestTurnWorker.enqueue(tenant_id, turn_id) do
-      {:ok, _job} -> :ok
-      {:error, _reason} -> :ok
-    end
-  end
-
-  defp enqueue_memory_ingestion(%Turn{}), do: :ok
-
-  def fail(%Scope{} = scope, %Turn{} = turn, %LLMError{} = error) do
-    with :ok <- ensure_tenant(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         true <- current_turn.status in ["queued", "running"],
-         {:ok, turn} <-
-           current_turn
-           |> Turn.update_changeset(%{
-             status: "failed",
-             public_status: "failed",
-             completed_at: utc_now(),
-             error_type: Atom.to_string(error.type),
-             error_message: LLMError.sanitize_message(error.message),
-             metadata:
-               current_turn.metadata
-               |> Kernel.||(%{})
-               |> ToolActivity.clear_metadata()
-               |> put_failure_metadata(error)
-           })
-           |> Repo.update() do
-      {:ok, preload(turn)}
-    else
-      false -> {:ok, preload(Repo.reload!(turn))}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  def fail(%RuntimeScope{} = scope, %Turn{} = turn, %LLMError{} = error) do
-    with :ok <- ensure_scope(scope, turn),
-         %Turn{} = current_turn <- Repo.reload!(turn),
-         true <- current_turn.status in ["queued", "running"],
-         {:ok, turn} <-
-           current_turn
-           |> Turn.update_changeset(%{
-             status: "failed",
-             public_status: "failed",
-             completed_at: utc_now(),
-             error_type: Atom.to_string(error.type),
-             error_message: LLMError.sanitize_message(error.message),
-             metadata:
-               current_turn.metadata
-               |> Kernel.||(%{})
-               |> ToolActivity.clear_metadata()
-               |> put_failure_metadata(error)
-           })
-           |> Repo.update() do
-      {:ok, preload(turn)}
-    else
-      false -> {:ok, preload(Repo.reload!(turn))}
-      {:error, _reason} = error -> error
-    end
-  end
-
-  defp runtime_turn?(%RuntimeScope{scope_type: "tenant"} = scope, %Turn{} = turn) do
-    turn.scope_type == "tenant" and turn.tenant_id == scope.tenant_id and
-      turn.assistant_id == scope.assistant_id
-  end
-
-  defp runtime_turn?(%RuntimeScope{scope_type: "organization"} = scope, %Turn{} = turn) do
-    turn.scope_type == "organization" and turn.organization_id == scope.organization_id and
-      turn.assistant_id == scope.assistant_id
-  end
-
-  defp put_failure_metadata(metadata, %LLMError{} = error) do
-    metadata
-    |> clear_failure_metadata()
-    |> Map.put("failure_category", LLMError.failure_category(error))
-    |> maybe_put_metadata("provider_retry", public_provider_retry_metadata(error))
-  end
-
-  defp maybe_put_metadata(metadata, _key, value) when is_map(value) and map_size(value) == 0,
-    do: metadata
-
-  defp maybe_put_metadata(metadata, key, value), do: Map.put(metadata, key, value)
-
-  defp clear_failure_metadata(metadata) when is_map(metadata) do
-    Map.drop(metadata, ["failure_category", "provider_retry"])
-  end
-
-  defp clear_cancellation_metadata(metadata) when is_map(metadata) do
-    Map.drop(metadata, @cancellation_metadata_keys)
-  end
-
-  defp put_cancellation_request(metadata, opts) when is_map(metadata) do
-    metadata
-    |> Map.merge(%{
-      "cancellation_requested" => true,
-      "cancellation_requested_at" => now_label(),
-      "cancellation_source" => safe_cancellation_source(Keyword.get(opts, :source, "widget"))
-    })
-  end
-
-  defp put_cancelled_metadata(metadata, opts) when is_map(metadata) do
-    metadata
-    |> put_cancellation_request(opts)
-    |> Map.merge(%{
-      "cancellation_settled_at" => now_label(),
-      "cancellation_checkpoint" => safe_cancellation_checkpoint(Keyword.get(opts, :checkpoint))
-    })
-  end
-
-  defp public_status_metadata(metadata, "tool_running", progress_metadata) do
-    metadata
-    |> ToolActivity.clear_metadata()
-    |> ToolActivity.put_metadata(progress_metadata_value(progress_metadata))
-    |> ToolActivity.put_progress_metadata(
-      progress_metadata_phase(progress_metadata, "checking_catalog")
-    )
-  end
-
-  defp public_status_metadata(metadata, "thinking", progress_metadata) do
-    metadata
-    |> ToolActivity.clear_metadata()
-    |> ToolActivity.put_progress_metadata(
-      progress_metadata_phase(progress_metadata, "understanding")
-    )
-  end
-
-  defp public_status_metadata(metadata, _public_status, _progress_metadata) do
-    ToolActivity.clear_metadata(metadata)
-  end
-
-  defp progress_metadata_value(%{} = metadata) do
-    metadata["tool_activity_text"] || metadata[:tool_activity_text]
-  end
-
-  defp progress_metadata_value(_metadata), do: nil
-
-  defp progress_metadata_phase(%{} = metadata, default) do
-    ToolActivity.progress_phase(metadata, default)
-  end
-
-  defp progress_metadata_phase(_metadata, default), do: default
-
-  defp public_provider_retry_metadata(%LLMError{metadata: metadata}) when is_map(metadata) do
-    metadata
-    |> Map.get("provider_retry", %{})
+    end)
     |> case do
-      retry when is_map(retry) ->
-        retry
-        |> Map.take(["cooldown_ms", "retry_after_ms", "source"])
-        |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
-        |> Map.new()
+      {:ok, {turn, snapshot}} ->
+        EventStore.notify(turn)
+        {:ok, turn, snapshot}
 
-      _other ->
-        %{}
+      error ->
+        error
     end
   end
 
-  defp public_provider_retry_metadata(_error), do: %{}
+  def complete(scope, %Turn{} = attempt, %{text: text} = result) do
+    {text, _} = Redactor.redact(text)
 
-  defp do_mark_cancelled(%Turn{} = turn, opts) do
-    turn
-    |> Turn.update_changeset(%{
-      status: "cancelled",
-      public_status: "cancelled",
-      completed_at: utc_now(),
-      error_type: nil,
-      error_message: nil,
-      metadata:
-        turn.metadata
-        |> Kernel.||(%{})
-        |> clear_failure_metadata()
-        |> ToolActivity.clear_metadata()
-        |> put_cancelled_metadata(opts)
-    })
-    |> Repo.update()
-    |> case do
-      {:ok, turn} -> {:ok, preload(turn)}
-      {:error, _reason} = error -> error
+    with :ok <- MessageStore.validate_answer(text) do
+      with_locked(scope, attempt.id, fn session, turn ->
+        require_current!(attempt, session, turn)
+        session_attrs = summary_attrs!(session, turn, Map.get(result, :summary))
+        sequence = TurnStore.user_sequence!(turn) + 1
+        message = MessageStore.insert!(scope, session, "assistant", sequence, text)
+
+        session
+        |> Ecto.Changeset.change(
+          session_attrs ++
+            [
+              conversation_version: session.conversation_version + 1,
+              last_seen_at: SessionStore.utc_now()
+            ]
+        )
+        |> Repo.update!(@private)
+
+        completed =
+          turn
+          |> Ecto.Changeset.change(
+            status: "completed",
+            public_status: "completed",
+            assistant_message_id: message.id,
+            completed_at: SessionStore.utc_now()
+          )
+          |> Repo.update!(@private)
+
+        EventStore.insert!(
+          scope,
+          session,
+          completed,
+          "turn.completed",
+          EventStore.completed_payload(session, result)
+        )
+      end)
+      |> EventStore.notify_result()
     end
   end
 
-  defp terminal?(%Turn{status: status}) when status in ["completed", "failed", "cancelled"],
-    do: true
+  def complete(_, _, _), do: {:error, :invalid_provider_response}
 
-  defp terminal?(_turn), do: false
+  def fail(scope, %Turn{} = attempt, reason) do
+    SessionStore.settle_locked(scope, attempt.chat_session_id, fn session ->
+      turn = TurnStore.locked!(scope, session, attempt.id)
 
-  defp put_runtime_warnings(metadata, []), do: metadata
+      if turn.attempt_generation != attempt.attempt_generation or
+           turn.retry_count != attempt.retry_count or
+           turn.status not in ["queued", "running"],
+         do: Repo.rollback(:stale_attempt)
 
-  defp put_runtime_warnings(metadata, warnings) when is_list(warnings),
-    do: Map.put(metadata, "runtime_warnings", warnings)
+      reason = safe_reason(reason)
+      status = if reason == "cancelled", do: "cancelled", else: "failed"
 
-  defp utc_now, do: DateTime.utc_now(:second)
+      failed =
+        turn
+        |> Ecto.Changeset.change(
+          status: status,
+          public_status: status,
+          error_type: reason,
+          error_message: nil,
+          completed_at: SessionStore.utc_now()
+        )
+        |> Repo.update!(@private)
 
-  defp now_label, do: DateTime.to_iso8601(utc_now())
-
-  defp safe_cancellation_source(value) when value in [:widget, "widget"], do: "widget"
-  defp safe_cancellation_source(_value), do: "widget"
-
-  defp safe_cancellation_checkpoint(value) when is_atom(value) do
-    value
-    |> Atom.to_string()
-    |> safe_cancellation_checkpoint()
+      EventStore.insert!(scope, session, failed, "turn.#{status}", %{"reason" => reason})
+    end)
+    |> EventStore.notify_result()
   end
 
-  defp safe_cancellation_checkpoint(value) when is_binary(value) do
-    value
-    |> String.replace(~r/[^a-zA-Z0-9_.:-]/, "_")
-    |> String.slice(0, 80)
+  def cancel(scope, session_id, origin, identity) do
+    SessionStore.with_locked(scope, session_id, fn session ->
+      SessionStore.require_origin!(scope, session, origin)
+      turn = TurnStore.locked!(scope, session, identity)
+
+      if turn.status in ["queued", "running"] do
+        cancelled =
+          turn
+          |> Ecto.Changeset.change(
+            status: "cancelled",
+            public_status: "cancelled",
+            error_type: "cancelled",
+            error_message: nil,
+            cancel_requested_at: SessionStore.utc_now(),
+            completed_at: SessionStore.utc_now()
+          )
+          |> Repo.update!(@private)
+
+        EventStore.insert!(scope, session, cancelled, "turn.cancelled", %{"reason" => "cancelled"})
+      else
+        turn
+      end
+    end)
+    |> EventStore.notify_result()
   end
 
-  defp safe_cancellation_checkpoint(_value), do: "checkpoint"
+  def check(scope, %Turn{} = attempt) do
+    with {:ok, _} <- Tenants.ensure_active_scope(scope),
+         %Turn{} = turn <- TurnStore.get(scope, attempt.id),
+         %Session{} = session <- SessionStore.get(scope, turn.chat_session_id),
+         {:ok, _} <- SessionStore.ensure_active(session) do
+      cond do
+        turn.status != "running" or turn.attempt_generation != attempt.attempt_generation ->
+          {:error, :cancelled}
 
-  defp deadline_at(now) do
-    DateTime.add(now, turn_deadline_ms(), :millisecond)
+        turn.conversation_version != session.conversation_version ->
+          {:error, :stale_conversation}
+
+        deadline_due?(turn.deadline_at) ->
+          {:error, :deadline_exceeded}
+
+        true ->
+          :ok
+      end
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :cancelled}
+    end
   end
 
-  defp turn_deadline_ms do
-    :agentic_assistant_platform_ve
-    |> Application.get_env(:chat, [])
-    |> Keyword.get(:widget_turn_deadline_ms, 110_000)
+  def deadline_due?(%DateTime{} = time),
+    do: DateTime.compare(time, SessionStore.utc_now()) != :gt
+
+  def deadline_due?(_), do: true
+
+  defp with_locked(scope, identity, fun) do
+    case TurnStore.get(scope, identity) do
+      %Turn{} = turn ->
+        SessionStore.with_locked(scope, turn.chat_session_id, fn session ->
+          fun.(session, TurnStore.locked!(scope, session, identity))
+        end)
+
+      nil ->
+        case Tenants.ensure_active_scope(scope) do
+          {:error, _} = error -> error
+          _ -> {:error, :not_found}
+        end
+    end
   end
+
+  defp earlier_pending?(turn) do
+    sequence = TurnStore.user_sequence!(turn)
+
+    Repo.exists?(
+      from(t in Turn,
+        join: m in Message,
+        on: m.id == t.user_message_id,
+        where:
+          t.tenant_id == ^turn.tenant_id and t.chat_session_id == ^turn.chat_session_id and
+            t.status in ["queued", "running"] and m.sequence < ^sequence
+      ),
+      @private
+    )
+  end
+
+  defp snapshot!(scope, session, turn) do
+    last = TurnStore.user_sequence!(turn)
+
+    summary =
+      if session.summary_redacted do
+        %{
+          tenant_id: scope.tenant_id,
+          session_public_id: session.public_id,
+          text: session.summary_redacted,
+          covered_sequence: session.summary_covered_sequence,
+          version: session.summary_version,
+          expires_at: session.summary_expires_at
+        }
+      end
+
+    %{
+      tenant_id: scope.tenant_id,
+      session_public_id: session.public_id,
+      turn_public_id: turn.public_id,
+      version: session.conversation_version,
+      attempt: turn.attempt_generation,
+      last_sequence: last,
+      summary: summary,
+      messages: MessageStore.snapshot_rows!(scope, session, last)
+    }
+  end
+
+  @doc false
+  def require_current!(attempt, session, turn) do
+    cond do
+      turn.status != "running" or turn.cancel_requested_at != nil or
+        turn.attempt_generation != attempt.attempt_generation or
+          turn.retry_count != attempt.retry_count ->
+        Repo.rollback(:stale_attempt)
+
+      deadline_due?(turn.deadline_at) ->
+        Repo.rollback(:deadline_exceeded)
+
+      turn.conversation_version != session.conversation_version ->
+        Repo.rollback(:stale_conversation)
+
+      true ->
+        :ok
+    end
+  end
+
+  defp summary_attrs!(_session, _turn, nil), do: []
+
+  defp summary_attrs!(session, turn, %{
+         text: text,
+         covered_sequence: covered,
+         expected_version: version
+       })
+       when is_binary(text) and byte_size(text) in 1..600 and
+              is_integer(covered) and covered > 0 do
+    {text, _} = Redactor.redact(text)
+
+    if version != turn.conversation_version or version != session.conversation_version or
+         not String.valid?(text) or byte_size(text) not in 1..600 or
+         covered < (session.summary_covered_sequence || 0) or
+         covered > TurnStore.user_sequence!(turn),
+       do: Repo.rollback(:stale_summary)
+
+    [
+      summary_redacted: text,
+      summary_covered_sequence: covered,
+      summary_version: session.conversation_version + 1,
+      summary_expires_at: session.expires_at
+    ]
+  end
+
+  defp summary_attrs!(_, _, _), do: Repo.rollback(:invalid_summary)
+  defp safe_reason(reason) when is_atom(reason), do: safe_reason(Atom.to_string(reason))
+  defp safe_reason(reason) when reason in @reasons, do: reason
+  defp safe_reason(_), do: "execution_failed"
 end

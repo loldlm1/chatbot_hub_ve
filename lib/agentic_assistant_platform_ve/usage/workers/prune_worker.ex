@@ -4,6 +4,9 @@ defmodule AgenticAssistantPlatformVe.Usage.Workers.PruneWorker do
   alias AgenticAssistantPlatformVe.Usage
 
   @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"tenant_id" => id}})
+      when not is_integer(id) or id <= 0, do: {:cancel, "invalid_scope"}
+
   def perform(%Oban.Job{args: args}) do
     cutoff = cutoff(args)
 
@@ -13,6 +16,7 @@ defmodule AgenticAssistantPlatformVe.Usage.Workers.PruneWorker do
       |> Keyword.put(:dry_run, Map.get(args, "dry_run", false))
 
     {:ok, _count} = Usage.prune_events_before(cutoff, opts)
+    {:ok, _count} = AgenticAssistantPlatformVe.Assistant.Audit.prune(cutoff, opts)
     :ok
   end
 

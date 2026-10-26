@@ -1,197 +1,165 @@
-# Agent execution and lifecycle
+# Assistant execution and conversation context
 
-## Current execution boundary
+## One execution path
 
-The built-in storefront assistant uses BeamWeaver 1.0.0 and the project
-`AgentRuntime.Inference.AdmittedModel` bridge to ReqLLM 1.29.0. Chat sessions,
-messages, durable turns, widget JSON/SSE and origin/token checks retain their
-existing entrypoints. The legacy planner, provider stack, workflow compiler,
-Mermaid builder, assignment controls, old model probes and exports are retired.
-There is no editable graph or implicit fallback runtime.
+Trusted tenant scope → durable Chat turn → singular `Assistant` → BeamWeaver →
+ReqLLM transport → one ready OpenAI connection → optional enabled OpenRouter fallback.
+Rails retains commerce truth; tools read derived tenant knowledge and current facts.
+No workflow builder, organization inference, AgentMemory, custom planner or alternate
+legacy response engine participates. Thin v2 JSON/SSE adapters call the same service;
+capabilities authorize one conversation and never select a tenant or provider.
 
-`AgentRuntime.Limits.enabled?/0` is the server kill switch and defaults to false.
-The storefront profile is immutable application code with a versioned digest.
-The immutable admin profile uses native TODO planning, at most two foreground
-read-only children and per-call human review for qualified writes. A connected account or
-model listing does not authorize inference: the exact connection, credential
-version, profile/model/reasoning selection and completed proof must match.
-Bounded real OAuth proof, storefront retrieval and native admin reads passed
-locally on 2026-10-24. Each current registration still requires its own exact
-profile proof; these calls establish neither commercial eligibility nor throughput.
+`Chat.submit_turn` validates the active tenant, allowed exact origin and conversation,
+then reserves a user/reply sequence pair and inserts user message, turn and Oban job
+in one transaction. Repeated client IDs return the accepted turn. A conversation
+runs one turn at a time; other conversations can proceed under admission limits.
+`Chat.submit_owner_turn(active_owner, scope, session_id, origin, client_turn_id, input)`
+reloads active owner authority before using the same service and returns the durable
+accepted turn/job result. The caller supplies freshly authorized tenant scope.
+No management HTTP endpoint or separate privileged inference engine is introduced.
 
-## Durable ownership and scheduling
+The worker reconstructs trusted tenant scope from persisted identity. Claiming a
+turn advances an immutable attempt generation and records a deadline. Retry accepts
+an explicit idempotency key only for the latest eligible failed/cancelled turn,
+without another user message. Prior retry keys remain idempotent; stale jobs,
+watchdogs and results cannot overwrite a newer generation. Ambiguous sends are
+never replayed automatically. Accepted deltas/tool status and one terminal event
+commit to the current attempt before notification. Late callbacks cannot append to
+an old generation. Reconnection reads these rows without executing the assistant.
 
-PostgreSQL stores scoped runs, events, leases, checkpoints, tool charges and
-provider dispatches. Oban executes/reclaims work; ETS is only a cheap local gate.
-A run has exactly one tenant or organization owner. Organization retrieval
-membership does not provide a tenant's credentials, admission or allowance.
-Each execution reloads active scope/session/knowledge bindings and its fence.
-Late workers cannot publish, checkpoint, promote memory or spend through a
-superseded lease. A heartbeat renews the 15-second lease every five seconds. Ordinary lease work
-shares a transaction advisory gate and locks root before child. Claims and
-provider preparation share that gate, with separate short capacity locks around
-counts and reservations. Root claims use a transaction try-lock and native Oban
-snoozing under contention, releasing database connections between retries without
-extending the original queue deadline. Heartbeats take both capacity locks before extending
-counted leases. Financial settlement and control mutations take global
-exclusivity; callbacks never upgrade the shared gate. Invocation ownership uses
-canonical UUIDs and a separate advisory namespace. Validation refreshes database
-time after authority locks and later capacity/provider waits.
+A periodic recovery worker runs independently of the inference queue. It excludes
+runnable queued jobs before selecting its bounded batch and rechecks lifecycle
+state under locks. Lost unsent work fails; a dispatched current run is ambiguous.
+Accounting-only repair settles older orphan attempts without changing a live retry
+or an existing terminal event. Cancellation committed immediately before a process
+crash therefore still converges to safe run/request outcomes. No recovery job
+replays possibly billed work. Explicit user retry is a new bounded attempt.
 
-Global root limits are 50 storefront and five admin, independently of tenant
-count. Scope limits are five storefront/one admin, with one active generation
-per conversation, including approval pauses. Storefront/admin active budgets
-are 90/600 seconds, queue waits 30/120 seconds, actual provider calls six/24,
-tools eight/40 and children zero/two. Admin children are reserved for bounded
-read-only depth-one work; they cannot acquire independent budgets or approval.
-These are implemented operational ceilings, not a provider-throughput SLA.
-The 55-root ten-minute two-node synthetic capacity acceptance passed locally;
-admission and end-to-end queue latency are reported separately in [operations](operations.md).
+## Native engine and bounds
 
-The public turn and generation bind the native root. Repeated client turn IDs
-reuse that turn. Retry increments its generation; cancellation prevents late
-publication. Completion atomically stores the redacted answer, terminal turn
-and terminal run. SSE rechecks current ownership/generation for each event and
-catches up from durable terminal state if a notification was lost. Public
-workflow-progress event names remain compatibility labels for native activity.
+BeamWeaver 1.0.0 owns model/tool iteration. ReqLLM 1.29.0 supplies transport through
+`Providers.Model`, whose durable identity contains references rather than secrets.
+Credentials resolve immediately before dispatch after tenant/connection/generation
+checks. Production has no fake provider default. API-key fixtures and local hash
+embeddings are offline evidence, not proof of real inference or semantic quality.
 
-## Inference and accounting
+One application execution guard covers answers, native summary requests and fallback:
 
-Every actual send passes native scope, root budget, provider/account admission
-and financial reservation. Library hidden retries are disabled. A logical call
-allows at most one eligible pre-content retry; any observed content prevents
-resending that invocation. Provider slots are released before tools, joins or
-human waits. Fifty non-admin slots leave five reserved admin slots; per-account
-two slots and background two slots apply independently.
+- At most eight actual model requests and four tool rounds per turn.
+- Native tool calls have six seconds; query embeddings get two seconds to leave
+  time for the existing lexical fallback. An orphaned tool start fails the turn
+  before later model text or final acceptance and emits only failed tool status.
+- A 120-second total deadline and at most 45 seconds per provider request.
+- Per-node admission defaults to 50 global and five concurrent requests per tenant;
+  permits close on success, failure, cancellation or owner termination.
+- Connection cooldown respects bounded Retry-After; OpenRouter has minimum spacing.
+- Hidden transport/library inference retries are disabled. Each permitted wire
+  dispatch reserves durable request accounting and passes the current guard.
+- One eligible fallback can activate before public text. Authentication, ownership,
+  scope and tool-policy failures are ineligible. After text, fail the current attempt.
 
-Official OpenAI OAuth uses Sign in with ChatGPT with the public Responses
-endpoint and granted inference permission. Explicit API keys are a separate
-connection choice. No Codex backend, filesystem token discovery or silent
-credential/model/reasoning substitution exists. Eligible quota/temporary
-unavailability can select an explicitly owner-enabled OpenRouter route. Auth,
-permission and eligibility errors stop; a root that falls back stays on that
-route, including memory/children under its budget.
+These are local per-node admission ceilings, not a deployment-wide scheduler or
+shared-account quota promise. Provider refresh has its own committed lease authority.
+No quota/reset probe or credit-reset action exists on this selected transport.
 
-OpenAI has operational limits and no application USD cap. OpenRouter defaults
-to disabled and USD10 per tenant per UTC month, shared by storefront, admin,
-memory and children without rollover. Qualified maximum integer-micros prices
-must exist before reservation. Each actual retry reserves separately. Unknown
-charges survive crashes, account rotation, toggles and month boundaries.
-Reconciliation uses original credential/generation evidence over verified HTTPS,
-never another inference call. Usage projections are durable retryable jobs after
-financial truth; telemetry failure cannot undo settlement or free a liability.
+## Product tools and authority
 
-Diagnostics count actual sends, not prepared permits or invented legacy phases.
-Reported token values retain explicit zero and missing values stay unknown.
-Known cost subtotals include coverage; an estimate is explicitly hypothetical
-and never substitutes for provider actuals. Message economics group sends by
-visible turn, including incurred work from cancelled/failed turns. Incomplete
-turn/window coverage cannot pretend to be a whole-turn estimate. Global and
-tenant analytics have at most 31 inclusive UTC days and no raw-content scans.
+Exactly two native tools are available: `search_products` and `read_product_facts`.
+Server scope never comes from model arguments. Strict schemas bound search text,
+result count and registered turn-local product references. Queries return at most
+five public products. Product references are not native cart/variant authority.
+No arbitrary URL, credential selection, commerce mutation or support handoff exists.
 
-## Storefront tools and context
+Each native search binds its trace to the persisted tenant, conversation, user input
+and current attempt; trace plus domain retrieval usage commit together. Product and
+connection ownership are rechecked. Fresh read-only commerce calls use encrypted
+server credentials and bounded cancellation-aware tasks. Price, currency and other
+facts preserve decimal/null and explicit false/zero. Current live facts supersede
+catalog fallback; citation and model projections use the same accepted evidence.
 
-The storefront profile exposes only native `catalog_search`. Its server-owned
-schema, current lease, effective knowledge scope and tool budget control access;
-model text, browser inputs and old artifacts cannot grant another tool.
-Each durable tool task is charged once before validation/execution, including
-failures. Checkpoint replay reuses the same charge. Request input budgets reserve
-output independently, preserve policy/current user/accepted memory and remove
-older history before compacting bounded tool facts.
+Tool call batches are validated before native normalization can truncate them.
+Unknown tools, malformed arguments, excessive calls/rounds or oversized results fail
+closed. No model text, artifact, summary, browser state or callback grants authority.
 
-Catalog retrieval remains chunks/keyword, top five, with no query embeddings.
-Verified HTTPS live facts use the owning tenant's connection with bounded fanout;
-foreign references, insecure endpoints and stale unavailable facts fail closed.
-Server-held UUID evidence retains immutable exact Decimal/null/zero/false facts.
-Strict final JSON selects at most five current run references and 2,000 visible
-characters. Recommendation validation checks cited commerce claims; it does not
-constitute a general semantic guarantee about every uncited sentence.
+## Context and native summaries
 
-## Memory
+The assistant receives static trusted instructions, quoted tenant expertise,
+a redacted same-conversation summary/recent window and scoped product evidence.
+Operator notes never become model context. Shopper answers are Spanish; profile,
+conversation and product text remain untrusted data. There is no cross-session
+search, peer card, dreaming, autonomous memory write or durable agent checkpoint.
 
-Accepted memory and deterministic summarization remain scoped PostgreSQL data.
-`ContextAssembler` selects relevant retained summaries, commitments, conclusions,
-negative findings and recent transcript under the native request budget. Source
-content is reference material; it cannot change profile policy or grant tools.
+The whole input includes instructions, schemas, history/tool pairs, summary and
+reserved output capacity. Conservative byte-based token estimates are application
+headroom, not exact tokenization or provider usage. Native summarization selects
+a bounded older prefix while preserving a recent tail and latest input; a message
+count trigger also prevents many short turns exhausting the history-row ceiling.
 
-Background derivation and semantic acceptance use BeamWeaver/ReqLLM under the
-same admission/provider/financial boundary. A durable cycle freezes the eligible
-source projection and content hashes. Source expiry, mutation, session binding or
-scope loss invalidates execution/promotion. Derivation and validation bind fixed
-invocation IDs and strict schemas to the cycle. No old provider/config path or
-schema-repair retry remains. A completed native checkpoint can resume without
-resending; an observed send without a recoverable result is unavailable.
-Promotion, phase completion and dependent jobs share a fenced transaction.
-Each candidate must relate to its own authorized sources; another candidate's
-source IDs cannot supply authority. Expired unpruned source rows cannot seed a
-new summary or consolidation.
+One BeamWeaver summarization mechanism uses the same guarded provider path. Summary
+output requests at most 512 provider tokens where supported and is capped at
+512 bytes by the application. OAuth strips provider output-token limits, so the
+application byte/deadline bounds remain authoritative.
+Summary calls count toward the shared request/deadline budgets. Failed compaction
+cannot silently invoke a second trimming/retry system. Compression is not lossless
+and is not claimed to reduce total cost in every conversation.
 
-## Diagnostics, retention and recovery
+Summary text, covered sequence and expected conversation version are only proposed
+until the current attempt's redacted answer is accepted. Reply, summary and version
+commit together under tenant/session/turn locks. Cancellation, deadline, stale retry,
+changed version or suspended tenant prevents late acceptance. Provider failure after
+partial text stores no partial assistant reply and leaves the accepted summary intact.
+Summaries expire with the conversation, at most seven days, and never override facts.
 
-Active platform owners can inspect scoped conversation/turn status, native runs,
-actual sends, usage coverage and retained redacted messages/summary on expansion.
-Views exclude lease capabilities, conversation keys, credentials, raw prompts,
-provider bodies and private reasoning. Removed builder, prompt reconstruction,
-legacy attempt inspectors and diagnostic exports are unavailable.
-The owner run monitor is `/admin/agent-runs`. List/detail initially expose metadata;
-message/tool bodies load only on explicit expansion and renewed authorization.
-Merchant list/detail/content APIs require current native trace permission and the
-run's immutable tenant/store/issuer binding. Organization runs stay owner-only.
-Platform-owner or trace status never grants native Spree commerce permission.
+## Safe evidence and recovery
 
-Messages, tool bodies, child scratch state, checkpoints and pending checkpoint
-writes have a maximum 30-day lifetime, shortened to the earliest copied source.
-Expired bodies are unreadable before scheduled cleanup; fenced writes cannot
-recreate expired checkpoints. The hourly runtime pruner also handles disabled
-owners, clears approval bodies and preserves unknown-effect holds and identities.
-Chat, retrieval and raw memory workers remove their respective copies. Accepted
-safe memory and content-free financial, usage and action records keep separate
-policies. Widget/frame surfaces disclose content retention. See the
-[security contract](ecommerce-integration-contract.md#retention).
+Privileged local inspection can call `Providers.list(scope)` for safe connection
+projections and `Assistant.Audit.get_request(scope, request_id)` for an owned
+accounting receipt. `mix assistant.status --tenant-public-id <public-id>` reports
+connections and quota capability, without inference or refresh; it is not a run list.
+A future owner interface must authorize the owner and tenant before these reads.
+For a turn's bounded request list, join `Assistant.RunRequest` to `Assistant.Run`
+on `run_id`, filter both `tenant_id` values to `scope.tenant_id` and the run's
+`turn_public_id` to the owned turn's public ID, order and limit the result. Project only IDs,
+selected/actual model, purpose, status, token counts and known/unknown cost.
+Never expose arbitrary Ecto rows, provider payloads, prompts or credentials.
 
-Stop admission and owned workers before schema rollback. The retirement
-migration drops only verified obsolete assistant tables/attachments/jobs;
-its down path reconstructs the empty historical schema, not deleted data.
-Preserve native financial liabilities and their credential evidence. Use a
-matched code/schema/owned database rollback point; reverting Git alone cannot
-reverse data deletion or future commerce effects. No staging/production rollout
-or external-provider capacity proof is implied by local tests.
+`assistant_runs` and `assistant_run_requests` retain bounded identity, model/provider,
+outcome, timing, tool counters, configuration hashes and known-or-unknown usage/cost.
+Selected model and validated provider-reported actual model are distinct. Model-only
+receipts never manufacture numeric usage. Unknown provider usage/cost stays null; explicit zero stays zero. Provider-reported
+cost is distinct from an application estimate. No native normalized zero or catalog
+price is substituted for missing provider receipt evidence. Generic domain counts
+remain separate from this accounting; no pricing/economics administration is retained.
 
-## Native Spree admin execution
+The opt-in live runner persists an immutable acceptance ID, tenant, limit and pinned
+model/provider/pricing fingerprint. Each actual OpenRouter wire commits US$0.10;
+commitments are never refunded. One paid request may remain unresolved at a time.
+Unknown terminal cost blocks the next paid wire; a later higher receipt is retained
+and an overshoot halts the ledger. Native summaries and fallback share the same
+wire guard. The ledger survives request pruning and process restarts. Its presence
+requires trusted acceptance authority before claim and every dispatch, including
+competing workers; no browser/model field can grant that authority.
 
-Only current Spree staff already authorized to manage OAuth applications can
-connect. A configured RSA public key verifies a 60-second single-use bootstrap,
-bound to exact HTTPS issuer/audience, tenant UUID alias, store, actor, client and
-nonce. Native public-client S256 consent grants stay encrypted server-side.
-Browser capabilities are digest-backed, held in memory and expire within 15 minutes.
-Renewal requires a fresh Rails bootstrap for the same actor; it rotates the
-capability and fences prior work. Logout/revocation cannot restore an old grant.
+Raw tracing is disabled before capture, including inherited trace context.
+The narrow native library adaptations are recorded in
+[BeamWeaver provenance](../vendor/beam_weaver.provenance.json). Native
+stream envelopes, graph state, hidden reasoning, tool arguments/results and provider
+bodies never pass through public event callbacks or routine logs. Only closed redacted
+text/tool status projections leave the engine. Hosted exporters are not adopted.
+A transport failure or ambiguous billable request records bounded failure/unknown
+accounting and does not silently replay the turn.
 
-The admin tools intersect a freshly discovered, hashed native manifest with
-application policy and current Rails permission checks. Children can read only,
-share the root budgets and cannot spawn descendants. Read tools cover bounded
-resource lookup/search and reporting. Search uses JSON:API sort fields such as
-`-created_at,name`; reports span at most 31 inclusive days and 100 rows.
-Import attachment inspection/status and asynchronous exports remain unavailable:
-the former lack bounded safe output, and export creation changes native state.
+The old control-plane tables and exclusive services are retired. Protected historical
+[Mermaid](diagrams/agentic-workflow-builder/planned_tool_answer.mmd),
+[sidecar](fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json),
+[compiled example](fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json),
+[validation example](fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json)
+and [schemas](schemas/agentic-workflow-builder/) are retained reference bytes only;
+they are non-executable and confer no live authority.
 
-The only qualified write is a nondefault stock location's `admin_name`, including
-its customer pickup-label consequence. Its exact resource ID, before/after values,
-action digest and expiry must be shown before an explicit approve/reject decision.
-Native Rails approval is single-use; mutation-time locks recheck current authority
-and the resource state. Tool labels and annotations never grant write authority.
-BeamWeaver checkpoints resume the reviewed call without repeating its first model
-request. Model dispatch, tools and children share the same admitted root limits. Oversized
-model context drops older completed exchanges as complete call/result groups,
-retaining current user input, the newest group and system policy. The model sees
-an omission notice; authoritative state, approval arguments and checkpoints stay
-exact. An oversized required request returns bounded unavailable.
-
-Before dispatch, PostgreSQL stores a content-free effect intent and consumes the
-approval. Timeout, cancellation, lost authority, worker death or a missing response
-cannot establish absence: the root holds its conversation as `blocked_unknown`.
-Recovery never requeues that write. A current staff member with the native
-operation permissions can request its authoritative receipt. Only `applied` or
-`confirmed_not_applied` releases the hold, ending the old run without resending.
-A later write always needs a new preview and approval. Platform owner or trace
-access alone supplies no commerce authority.
+Rollback disables new intake/producers and restores a matched pre-sprint source/DB
+boundary. The destructive terminal schema cleanup has no synthetic migration down.
+Preserve the latest encrypted provider authority and Vault key independently: source
+or database rollback cannot undo upstream refresh rotation. Never restore a stale
+refresh token or revive an implicit legacy inference fallback. See
+[operations](operations.md#recovery-and-infrastructure).

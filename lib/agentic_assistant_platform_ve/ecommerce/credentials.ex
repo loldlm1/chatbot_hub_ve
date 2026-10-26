@@ -5,15 +5,6 @@ defmodule AgenticAssistantPlatformVe.Ecommerce.Credentials do
   alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
-  @doc false
-  def registration(%Scope{} = scope, id) do
-    with {:ok, setting} <- fetch_scoped_setting(scope, id),
-         :ok <- ensure_active(setting),
-         {:ok, token} <- resolve_token(setting) do
-      {:ok, setting, token}
-    end
-  end
-
   def resolve(%Scope{} = scope, %ConnectionSetting{} = setting) do
     with {:ok, setting} <- load_scoped_setting(scope, setting),
          :ok <- ensure_active(setting),

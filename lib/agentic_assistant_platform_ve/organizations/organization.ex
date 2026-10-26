@@ -3,9 +3,6 @@ defmodule AgenticAssistantPlatformVe.Organizations.Organization do
 
   import Ecto.Changeset
 
-  alias AgenticAssistantPlatformVe.Organizations.OrganizationOrigin
-  alias AgenticAssistantPlatformVe.Organizations.OrganizationTenant
-
   @statuses ~w(active disabled suspended)
   @kinds ~w(mall franchise network other)
   @public_id_prefix "org_"
@@ -19,8 +16,7 @@ defmodule AgenticAssistantPlatformVe.Organizations.Organization do
     field :settings, :map, default: %{}
     field :metadata, :map, default: %{}
 
-    has_many :memberships, OrganizationTenant
-    has_many :origins, OrganizationOrigin
+    has_many :tenants, AgenticAssistantPlatformVe.Tenants.Tenant
 
     timestamps(type: :utc_datetime)
   end

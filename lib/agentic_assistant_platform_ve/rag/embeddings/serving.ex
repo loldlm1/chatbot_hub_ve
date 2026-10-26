@@ -2,6 +2,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Embeddings.Serving do
   require Logger
 
   @default_model "sentence-transformers/all-MiniLM-L6-v2"
+  @default_revision "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
   @default_name __MODULE__
 
   def children(rag_config \\ rag_config()) do
@@ -35,8 +36,7 @@ defmodule AgenticAssistantPlatformVe.RAG.Embeddings.Serving do
   end
 
   def build_serving(opts \\ []) do
-    model_id = Keyword.get(opts, :model_id, @default_model)
-    repository = {:hf, model_id}
+    repository = repository(opts)
 
     with {:ok, model_info} <- load_model(repository),
          {:ok, tokenizer} <- load_tokenizer(repository) do
@@ -57,6 +57,17 @@ defmodule AgenticAssistantPlatformVe.RAG.Embeddings.Serving do
   rescue
     exception ->
       {:error, {exception.__struct__, Exception.message(exception)}}
+  end
+
+  def repository(opts \\ []) do
+    model = Keyword.get(opts, :model_id, @default_model)
+    revision = opts[:revision] || if(model == @default_model, do: @default_revision)
+    repository_opts = Keyword.take(opts, [:cache_dir, :offline])
+
+    repository_opts =
+      if revision, do: Keyword.put(repository_opts, :revision, revision), else: repository_opts
+
+    {:hf, model, repository_opts}
   end
 
   defp load_model(repository), do: Bumblebee.load_model(repository)

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const BASE_URL = process.env.BASE_URL || "https://localhost:4443";
+const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:4000";
 const ADMIN_EMAIL = process.env.PHASE54_ADMIN_EMAIL || "phase54-owner@example.test";
 const ADMIN_PASSWORD = process.env.PHASE54_ADMIN_PASSWORD || "phase54-valid-password";
 const TENANT_ID = process.env.PHASE54_TENANT_ID;

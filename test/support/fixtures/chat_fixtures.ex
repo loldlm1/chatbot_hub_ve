@@ -12,6 +12,10 @@ defmodule AgenticAssistantPlatformVe.ChatFixtures do
         metadata: %{}
       })
 
+    unless AgenticAssistantPlatformVe.Tenants.origin_allowed?(scope, attrs.origin) do
+      {:ok, _} = AgenticAssistantPlatformVe.Tenants.add_origin(scope, %{origin: attrs.origin})
+    end
+
     {:ok, session} = Chat.start_session(scope, attrs)
     session
   end

@@ -10,7 +10,6 @@ defmodule AgenticAssistantPlatformVe.ReleaseTest do
   alias AgenticAssistantPlatformVe.Release
   alias AgenticAssistantPlatformVe.Tenants.Tenant
   alias AgenticAssistantPlatformVe.Tenants.TenantOrigin
-  alias AgenticAssistantPlatformVe.Widget.Settings
 
   setup do
     admin_env = %{
@@ -52,7 +51,6 @@ defmodule AgenticAssistantPlatformVe.ReleaseTest do
     assert Repo.aggregate(Tenant, :count) == 0
     assert Repo.aggregate(TenantOrigin, :count) == 0
     assert Repo.aggregate(ApiKey, :count) == 0
-    assert Repo.aggregate(Settings, :count) == 0
     assert Repo.aggregate(ConnectionSetting, :count) == 0
 
     System.put_env("ADMIN_PASSWORD", rotated_password)

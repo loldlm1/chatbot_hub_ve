@@ -5,7 +5,6 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
   alias AgenticAssistantPlatformVe.ApiKeys.ApiKey
   alias AgenticAssistantPlatformVe.ApiKeys.TokenCrypto
   alias AgenticAssistantPlatformVe.Tenants
-  alias AgenticAssistantPlatformVe.Widget
 
   describe "token crypto" do
     test "generate_token/1 creates prefixed raw tokens and digest metadata" do
@@ -245,93 +244,6 @@ defmodule AgenticAssistantPlatformVe.ApiKeysTest do
                    "widget:chat"
                  ]
                )
-    end
-
-    test "diagnoses widget token installs without revealing or touching raw tokens" do
-      tenant = tenant_fixture()
-      scope = Tenants.scope_for_tenant(tenant)
-      origin_fixture(scope, origin: "https://store.example.com")
-      %{api_key: api_key, raw_token: raw_token} = widget_key_fixture(scope)
-
-      result =
-        ApiKeys.diagnose_widget_token(
-          tenant.public_id,
-          raw_token,
-          "https://store.example.com"
-        )
-
-      assert result[:valid?]
-      assert result.status == "valid"
-      assert result.reason == nil
-      assert result.token_prefix == api_key.token_prefix
-      assert Enum.all?(result.checks, &(&1.status == "ok"))
-      refute inspect(result) =~ raw_token
-      assert Repo.get!(ApiKey, api_key.id).last_used_at == nil
-    end
-
-    test "diagnoses revoked, wrong tenant, and unapproved widget installs" do
-      tenant_a = tenant_fixture()
-      scope_a = Tenants.scope_for_tenant(tenant_a)
-      tenant_b = tenant_fixture()
-      scope_b = Tenants.scope_for_tenant(tenant_b)
-      origin_fixture(scope_a, origin: "https://store.example.com")
-      origin_fixture(scope_b, origin: "https://store.example.com")
-
-      %{api_key: revoked_key, raw_token: revoked_token} = widget_key_fixture(scope_a)
-      %{raw_token: wrong_tenant_token} = widget_key_fixture(scope_b)
-      assert {:ok, _revoked_key} = ApiKeys.revoke_key(scope_a, revoked_key.id)
-
-      revoked_result =
-        ApiKeys.diagnose_widget_token(
-          tenant_a.public_id,
-          revoked_token,
-          "https://store.example.com"
-        )
-
-      assert revoked_result.status == "invalid"
-      assert revoked_result.reason == "token_status"
-      assert Enum.find(revoked_result.checks, &(&1.key == "token_status")).status == "error"
-
-      wrong_tenant_result =
-        ApiKeys.diagnose_widget_token(
-          tenant_a.public_id,
-          wrong_tenant_token,
-          "https://store.example.com"
-        )
-
-      assert wrong_tenant_result.status == "invalid"
-      assert wrong_tenant_result.reason == "tenant_match"
-      assert Enum.find(wrong_tenant_result.checks, &(&1.key == "tenant_match")).status == "error"
-
-      origin_result =
-        ApiKeys.diagnose_widget_token(
-          tenant_a.public_id,
-          revoked_token,
-          "https://evil.example.com"
-        )
-
-      assert origin_result.status == "invalid"
-      assert origin_result.reason == "origin"
-    end
-
-    test "diagnoses disabled widget settings" do
-      tenant = tenant_fixture()
-      scope = Tenants.scope_for_tenant(tenant)
-      origin_fixture(scope, origin: "https://store.example.com")
-      %{raw_token: raw_token} = widget_key_fixture(scope)
-      {:ok, settings} = Widget.get_or_create_settings(scope)
-      assert {:ok, _settings} = Widget.update_settings(scope, settings, %{enabled: false})
-
-      result =
-        ApiKeys.diagnose_widget_token(
-          tenant.public_id,
-          raw_token,
-          "https://store.example.com"
-        )
-
-      assert result.status == "invalid"
-      assert result.reason == "widget_settings"
-      assert Enum.find(result.checks, &(&1.key == "widget_settings")).status == "error"
     end
   end
 
