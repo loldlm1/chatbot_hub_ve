@@ -23,8 +23,17 @@ defmodule AgenticAssistantPlatformVe.Chat.Workers.TurnWorker do
                expected_generation: generation,
                expected_retry_count: retry_count
              ) do
-          {:error, :turn_pending} -> {:snooze, 1}
-          _ -> :ok
+          {:error, :turn_pending} ->
+            {:snooze, 1}
+
+          {:error, :live_acceptance_required} ->
+            case Chat.get_turn(scope, turn_id) do
+              %{status: status} when status in ["queued", "running"] -> {:snooze, 1}
+              _ -> :ok
+            end
+
+          _ ->
+            :ok
         end
     end
   end

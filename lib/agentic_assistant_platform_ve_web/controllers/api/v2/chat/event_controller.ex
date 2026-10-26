@@ -18,6 +18,8 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V2.Chat.EventController do
          {:ok, cursor, attempt} <- cursor(conn, params),
          {:ok, permit} <- Admission.acquire(conn.assigns.tenant_scope, name: @admission) do
       try do
+        # Graceful EOF precedes the independent hard lease, including initial catch-up time.
+        deadline = System.monotonic_time(:millisecond) + 29_000
         {:ok, lease} = StreamLease.start(self())
 
         try do
@@ -33,7 +35,7 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V2.Chat.EventController do
                 |> put_resp_header("x-accel-buffering", "no")
                 |> send_chunked(200)
 
-              stream(conn, id, turn_id, page, System.monotonic_time(:millisecond) + 30_000)
+              stream(conn, id, turn_id, page, deadline)
 
             {:error, reason} ->
               ErrorHelpers.send_error(conn, reason)
@@ -74,13 +76,16 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V2.Chat.EventController do
             conn
 
           true ->
-            if not page.has_more, do: wait()
+            remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+            if not page.has_more, do: wait(min(remaining, 500))
 
-            with :ok <- still_authorized(conn, id),
+            with true <- System.monotonic_time(:millisecond) < deadline,
+                 :ok <- still_authorized(conn, id),
                  {:ok, next} <-
                    Chat.events_after(conn.assigns.tenant_scope, id, turn_id, page.cursor,
                      attempt: page.attempt
                    ),
+                 true <- System.monotonic_time(:millisecond) < deadline,
                  {:ok, conn} <- heartbeat(conn, next.events) do
               stream(conn, id, turn_id, next, deadline)
             else
@@ -117,11 +122,11 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V2.Chat.EventController do
   defp heartbeat(conn, []), do: chunk(conn, ": heartbeat\n\n")
   defp heartbeat(conn, _), do: {:ok, conn}
 
-  defp wait do
+  defp wait(timeout) do
     receive do
       {:chat_events, _, _} -> drain(100)
     after
-      500 -> :ok
+      timeout -> :ok
     end
   end
 

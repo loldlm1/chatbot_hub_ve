@@ -367,9 +367,8 @@ cursor, one completed terminal, explicit cancellation and one cancelled terminal
 Wrong capabilities were denied, auth and parser errors (400/413/415) were readable from the allowed origin,
 and an unconfigured origin was blocked. Final subscriber permits and provider
 request count were zero. These were synthetic durable event fixtures with the
-inference queue deliberately paused, proving transport only. Real OAuth inference,
-native summary, enabled OpenRouter fallback and semantic-model acceptance remain
-Sprint 6 work; offline/provider fixtures do not replace that evidence.
+inference queue deliberately paused, proving transport only. Genuine provider and
+semantic-model evidence is recorded separately below.
 
 A second absent owned database passed all 81 historical/current migrations, the
 new additive migration's down/up path, capability ownership, durable cancellation
@@ -394,6 +393,96 @@ never implicit. A new frontend plan starts with the
 [v2 contract](ecommerce-integration-contract.md#v2-chat-http-contract), domain map
 and same-service owner intake. It owns admin CRUD/auth presentation, embedding,
 bubble/iframe design and adopting or retiring the frozen browser inputs.
+
+## Live provider and local model acceptance
+
+The full synthetic live matrix passed on 2026-10-26 through the actual v2 HTTP/SSE
+contract and durable native execution path. Its evidence is bounded to this local
+setup; it does not establish deployment or a replacement browser interface.
+The run verified two concurrent OAuth turns using selected and provider-reported
+`gpt-6.1-sol`, both read-only product tools and exact catalog/null/false facts;
+a real native summary retained the latest correction. One forced normal refresh
+persisted the latest encrypted generation. Actual OAuth streaming cancellation
+left exactly one cancelled terminal and no accepted late assistant reply.
+An injected primary failure made one genuine OpenRouter answer when enabled and
+zero paid wires when disabled. Wrong tenant/session/key and invalid origin denied
+access and mutation with zero inference. Quota windows/reset remain unavailable.
+Pinned MiniLM produced three real 384-dimensional chunks and vector/hybrid query
+retrieval; public lexical search kept query embeddings disabled.
+
+Across attempts, the immutable acceptance ledger records two paid requests,
+US$0.0000983 provider-reported total, US$0.20 cumulative conservative commitments,
+zero unresolved charges and a US$1.00 cap. OAuth cost is unknown, not zero.
+Preserve those rows, the latest encrypted OAuth state and private recovery keys;
+older pre-refresh backups cannot restore current rotating authority.
+
+Chromium 151 independently verified the final HTTP transport using synthetic durable
+events with all background queues paused: graceful EOF at 29.2 seconds left the turn
+running, cursor reconnect replayed without regeneration, and explicit cancellation
+produced one terminal. Origin/capability denials and readable auth/parser errors
+(400/415/413) passed. The check added zero provider requests and ended with zero
+subscriber permits; its owned browser/listeners were closed. This transport fixture
+is separate from the genuine provider matrix above.
+
+Final offline acceptance passed 510 tests and all six quality gates, including
+Dialyzer with zero errors, skipped warnings or unused filters. The production
+warnings-as-errors compile and local release packaging passed without starting
+inference. A fresh owned database applied all 83 migrations, rolled back and
+reapplied the newest two, then passed capability isolation, durable cancellation
+replay and orphan accounting with zero real provider requests. All 96 protected
+input hashes, 76 historical migration files and 50 frozen frontend files remain
+unchanged; all 891 vendored file hashes match their provenance. Thirteen inherited
+whitespace locations remain in four files identical to pinned upstream bytes;
+first-party whitespace checks pass.
+
+Use only an owned synthetic bootstrap tenant, a verified encrypted OAuth primary and
+an encrypted OpenRouter fallback matching the pinned model below. Load the persistent
+private environment before starting Mix; never put credentials in arguments or URLs.
+
+```sh
+mix assistant.verify_live --tenant-public-id <public-id> --primary oauth --fallback openrouter --openrouter-budget-usd 1.00 --acceptance-id <stable-id> --handoff /private/owned-directory/qa-handoff.json
+```
+
+The task starts a loopback endpoint (default `http://127.0.0.1:4107`), verifies the
+private widget handoff, pauses its native chat queue and verifies restricted logging.
+It owns and cleans up its durable turns, including task-admission failure. `--case`
+can select `semantic`, `refresh`, `oauth`, `summary`, `fallback`, `cancel`, `boundaries`
+or `quota`; a subset never proves the matrix. Ordinary offline tests exclude `:live`.
+
+Reuse the same acceptance ID and tenant on every retry/process. The pinned model is
+`qwen/qwen3-30b-a3b-instruct-2507`, route `nebius/fp8`, provider fallback disabled,
+required parameters and maximum prices US$0.10/0.30 per million input/output tokens.
+The [official endpoint](https://openrouter.ai/api/v1/models/qwen/qwen3-30b-a3b-instruct-2507/endpoints)
+sets the verified ceilings used to reserve US$0.10 per actual paid wire. Reservations
+are cumulative, never refunded, and at most US$1.00. Unknown cost retains its commitment
+and blocks further paid requests. Real summary/overflow/fallback dispatches use the
+same guard; there are no automatic top-ups or hidden inference retries. Policy hashes
+use deterministic encoding on pinned OTP28. Preserve the ledger across pruning/recovery.
+
+This acceptance tenant stays fenced after the task exits. Its ordinary workers snooze
+before claim; use the trusted opt-in runner for its inference. Deleting its ledger
+would lose cumulative spending authority. Normal tenants use the ordinary worker path.
+Fallback returns to its original enabled state after the task; initial setup is disabled.
+
+For local semantic acceptance, explicitly set `RAG_EMBEDDING_PROVIDER=bumblebee`,
+`RAG_BUMBLEBEE_ENABLED=true`, model `sentence-transformers/all-MiniLM-L6-v2`,
+`RAG_BUMBLEBEE_REVISION=1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, and an owned
+`RAG_BUMBLEBEE_CACHE_DIR`. After fetching this revision, `RAG_BUMBLEBEE_OFFLINE=true`
+uses the recorded cache. Keep cache file hashes/revision privately beside reusable QA
+resources. The explicit runner allows a 180-second cold warmup/query check; ordinary
+embedding/provider deadlines remain bounded. It requires real serving, 384-dimensional
+vectors, owned ready chunks and actual vector/hybrid retrieval. Lexical public search
+continues with query embeddings and LLM calls disabled.
+
+This AMD workstation uses `TENSORFLOW_USE_CUSTOM_CONTRACTION_KERNEL=false` to select
+the Eigen contraction kernel: native debugging found a oneDNN/Xbyak CPUID cache-discovery
+division fault. The pinned model produced real 384-dimensional vectors offline after
+that environment repair. Model/compiler/dependency pins are preserved. This small
+synthetic check is not a retrieval-quality or performance benchmark.
+
+OpenAI API-key live proof needs a private key and a separately explicit paid budget;
+its present evidence is isolated native HTTP fixtures. Quota/reset is explicitly
+unavailable on the selected transport. No credit reset is exercised.
 
 ## Recovery and infrastructure
 

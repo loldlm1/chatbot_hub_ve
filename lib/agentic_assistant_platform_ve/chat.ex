@@ -2,7 +2,7 @@ defmodule AgenticAssistantPlatformVe.Chat do
   @moduledoc "Tenant-only conversations executed exclusively by the native assistant."
   alias AgenticAssistantPlatformVe.{Accounts, Assistant}
   alias AgenticAssistantPlatformVe.Accounts.User
-  alias AgenticAssistantPlatformVe.Assistant.ExecutionGuard
+  alias AgenticAssistantPlatformVe.Assistant.{ExecutionGuard, LiveBudget}
 
   alias AgenticAssistantPlatformVe.Chat.{
     ConversationAccess,
@@ -30,7 +30,6 @@ defmodule AgenticAssistantPlatformVe.Chat do
   def get_session(scope, id), do: SessionStore.get(scope, id)
   def get_session_by_public_id(scope, id), do: SessionStore.get_by_public_id(scope, id)
   def resume_session(scope, id, attrs \\ %{}), do: SessionStore.resume(scope, id, attrs)
-  def resume_widget_session(scope, id, origin), do: SessionStore.resume_widget(scope, id, origin)
   def close_session(scope, id), do: SessionStore.close(scope, id)
 
   def append_user_message(scope, session, text, attrs \\ []),
@@ -81,10 +80,19 @@ defmodule AgenticAssistantPlatformVe.Chat do
   def run_turn(scope, turn_or_id, opts \\ []) do
     id = if is_struct(turn_or_id, Turn), do: turn_or_id.id, else: turn_or_id
 
-    case TurnLifecycle.claim(scope, id, opts[:expected_generation], opts[:expected_retry_count]) do
-      {:ok, turn, snapshot} -> execute(scope, turn, snapshot, opts)
-      {:error, :terminal_turn} -> {:ok, TurnStore.get(scope, id)}
-      error -> error
+    with :ok <- claim_authority(scope, opts[:live_acceptance]) do
+      case TurnLifecycle.claim(scope, id, opts[:expected_generation], opts[:expected_retry_count]) do
+        {:ok, turn, snapshot} -> execute(scope, turn, snapshot, opts)
+        {:error, :terminal_turn} -> {:ok, TurnStore.get(scope, id)}
+        error -> error
+      end
+    end
+  end
+
+  defp claim_authority(scope, handle) do
+    case LiveBudget.authorize(scope, handle) do
+      :ok -> :ok
+      _ -> {:error, :live_acceptance_required}
     end
   end
 

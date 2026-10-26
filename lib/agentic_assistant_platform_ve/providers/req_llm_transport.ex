@@ -271,6 +271,7 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
 
         request_opts =
           request_opts
+          |> Keyword.put(:provider_options, Keyword.get(opts, :provider_options, []))
           |> Keyword.merge(credentials(connection))
           |> Keyword.merge(dispatch_options(mode, opts, connection, model))
 

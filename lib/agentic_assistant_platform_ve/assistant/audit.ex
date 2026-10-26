@@ -123,6 +123,7 @@ defmodule AgenticAssistantPlatformVe.Assistant.Audit do
       if is_nil(request.dispatched_at), do: Repo.rollback(:not_dispatched)
       provider = if request.provider == "openrouter", do: :openrouter, else: :openai
       fields = UsageReceipt.project(%{reported_usage: values}, provider)
+      fields = Map.put(fields, :actual_model, UsageReceipt.actual_model(values[:actual_model]))
       fields = Map.reject(fields, fn {_key, value} -> is_nil(value) end)
 
       fields =

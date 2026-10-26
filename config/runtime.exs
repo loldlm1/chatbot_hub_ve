@@ -71,6 +71,25 @@ rag_config =
     rag_config
   end
 
+bumblebee_config =
+  Enum.reduce(
+    [{"RAG_BUMBLEBEE_REVISION", :revision}, {"RAG_BUMBLEBEE_CACHE_DIR", :cache_dir}],
+    bumblebee_config,
+    fn {name, key}, config ->
+      case System.get_env(name) do
+        value when is_binary(value) and value != "" -> Keyword.put(config, key, value)
+        _ -> config
+      end
+    end
+  )
+
+bumblebee_config =
+  case System.get_env("RAG_BUMBLEBEE_OFFLINE") do
+    value when value in ~w(true 1 yes) -> Keyword.put(bumblebee_config, :offline, true)
+    value when value in ~w(false 0 no) -> Keyword.put(bumblebee_config, :offline, false)
+    _ -> bumblebee_config
+  end
+
 config :agentic_assistant_platform_ve, :rag, Keyword.put(rag_config, :bumblebee, bumblebee_config)
 
 if sentry_dsn = System.get_env("SENTRY_DSN") do
@@ -79,10 +98,7 @@ if sentry_dsn = System.get_env("SENTRY_DSN") do
   config :sentry,
     dsn: sentry_dsn,
     environment_name: sentry_environment,
-    release:
-      System.get_env("SENTRY_RELEASE") ||
-        System.get_env("RELEASE_NAME") ||
-        System.get_env("KAMAL_VERSION")
+    release: System.get_env("SENTRY_RELEASE") || System.get_env("RELEASE_NAME")
 end
 
 if config_env() == :prod do

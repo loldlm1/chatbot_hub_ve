@@ -17,10 +17,6 @@ config :agentic_assistant_platform_ve,
   ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]
 
-config :mime, :types, %{
-  "text/vnd.mermaid" => ["mmd", "mermaid"]
-}
-
 config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo,
   types: AgenticAssistantPlatformVe.PostgrexTypes
 
@@ -104,13 +100,6 @@ config :agentic_assistant_platform_ve, :retention,
 config :agentic_assistant_platform_ve, :rate_limit,
   clean_period: :timer.minutes(1),
   key_older_than: :timer.hours(1)
-
-config :agentic_assistant_platform_ve, :widget_rate_limits,
-  session_create: [scale: :timer.minutes(1), limit: 10],
-  session_snapshot: [scale: :timer.minutes(1), limit: 60],
-  message_create: [scale: :timer.minutes(1), limit: 30],
-  message_stream: [scale: :timer.minutes(1), limit: 30],
-  auth_failure: [scale: :timer.minutes(1), limit: 5]
 
 config :sentry,
   before_send: {AgenticAssistantPlatformVe.Sentry, :before_send},

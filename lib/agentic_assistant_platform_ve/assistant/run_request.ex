@@ -10,6 +10,7 @@ defmodule AgenticAssistantPlatformVe.Assistant.RunRequest do
     field :connection_id, :binary_id
     field :provider, :string
     field :model, :string
+    field :actual_model, :string
     field :purpose, :string
     field :status, :string, default: "reserved"
     field :reason, :string
@@ -41,6 +42,7 @@ defmodule AgenticAssistantPlatformVe.Assistant.RunRequest do
     ])
     |> validate_number(:ordinal, greater_than: 0, less_than_or_equal_to: 8)
     |> validate_format(:model, ~r/\A[A-Za-z0-9][A-Za-z0-9._:\/-]{0,159}\z/)
+    |> validate_format(:actual_model, ~r/\A[A-Za-z0-9][A-Za-z0-9._:\/-]{0,159}\z/)
     |> validate_inclusion(:provider, ~w(openai openai_codex openrouter))
     |> validate_inclusion(:purpose, ~w(answer summary))
     |> validate_inclusion(:status, ~w(reserved dispatched completed failed cancelled ambiguous))

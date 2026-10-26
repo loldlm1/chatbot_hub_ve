@@ -5,6 +5,18 @@ defmodule AgenticAssistantPlatformVe.RAG.Embeddings.ServingTest do
 
   alias AgenticAssistantPlatformVe.RAG.Embeddings.Serving
 
+  test "native model and tokenizer repository pins revision and explicit cache/offline policy" do
+    assert {:hf, "sentence-transformers/all-MiniLM-L6-v2", opts} =
+             Serving.repository(cache_dir: "/tmp/owned-semantic-cache", offline: true)
+
+    assert opts[:revision] == "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+    assert opts[:cache_dir] == "/tmp/owned-semantic-cache"
+    assert opts[:offline] == true
+
+    assert {:hf, "custom/model", [revision: "custom-revision"]} =
+             Serving.repository(model_id: "custom/model", revision: "custom-revision")
+  end
+
   test "children/1 keeps the app bootable when bumblebee model loading fails" do
     rag_config = [
       embedding_provider: :bumblebee,

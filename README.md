@@ -86,13 +86,15 @@ recovery through the same connection, using `--reconnect <connection-id>`.
 
 API-key support accepts `--credential-env OPENAI_API_KEY` or
 `--credential-env OPENROUTER_API_KEY` with the matching primary/fallback role;
-fallback starts disabled. API-key live verification is deferred. Quota/reset
+fallback starts disabled. OpenAI API-key live verification is deferred. Quota/reset
 capability is unavailable on the selected transport. See
 [onboarding and recovery](docs/operations.md#provider-connection-onboarding).
 The assistant uses only ready enabled tenant connections. OpenAI API-key wire
 support is tested with isolated fixtures; live API-key proof remains deferred.
-Live inference and OpenRouter fallback acceptance remain separate from credential
-refresh. There is no fake provider default or implicit fallback activation.
+The explicit `mix assistant.verify_live` task checks genuine OAuth, native summary,
+OpenRouter fallback and local semantic retrieval with one persistent US$1 ledger.
+See [live acceptance](docs/operations.md#live-provider-and-local-model-acceptance) for
+private setup, the pinned model and current evidence. Fallback activation is explicit.
 
 ## Verification
 

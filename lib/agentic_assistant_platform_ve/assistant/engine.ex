@@ -53,6 +53,7 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
         :cooldown,
         :timeout,
         :execution_check,
+        :live_acceptance,
         :max_output_bytes
       ])
       |> Keyword.put(:audit_run, run)
@@ -130,13 +131,17 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
     end
   end
 
-  defp consume(stream, guard, opts) do
+  @doc false
+  def consume(stream, guard, opts) do
     result =
       Enum.reduce_while(stream, {:ok, [], "", 0, %{}}, fn envelope,
                                                           {:ok, chunks, pending, bytes, tools} =
                                                             acc ->
         with :ok <- ExecutionGuard.check(guard) do
           case project(envelope) do
+            {:delta, _text} when map_size(tools) > 0 ->
+              {:halt, fail_pending_tools(opts, tools)}
+
             {:delta, text} when is_binary(text) ->
               if String.valid?(text) and byte_size(text) + bytes <= 65_536 do
                 {ready, pending} = Redactor.stream_push(pending, text)
@@ -179,6 +184,11 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
       end)
 
     case result do
+      {:ok, _, _, _, tools} when map_size(tools) > 0 ->
+        failure = fail_pending_tools(opts, tools)
+        ExecutionGuard.cancel(guard)
+        failure
+
       {:ok, [], "", _, _} ->
         {:error, :invalid_provider_response}
 
@@ -194,6 +204,15 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
         ExecutionGuard.cancel(guard)
         error
     end
+  end
+
+  defp fail_pending_tools(opts, tools) do
+    Enum.reduce_while(Map.values(tools), {:error, :tool_unavailable}, fn name, failure ->
+      case emit(opts, %{type: :tool_status, name: name, phase: :failed}) do
+        :ok -> {:cont, failure}
+        _ -> {:halt, {:error, :event_unavailable}}
+      end
+    end)
   end
 
   defp emit_text(_opts, ""), do: :ok

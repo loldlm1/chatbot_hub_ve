@@ -875,7 +875,27 @@ defmodule ReqLLM.Providers.OpenAICodex do
 
         acc =
           if is_map(usage) do
-            Map.update(acc, :usage, usage, &ReqLLM.Usage.merge(&1, usage))
+            Map.update(acc, :usage, usage, fn existing ->
+              reported =
+                Map.merge(
+                  existing[:reported_usage] || %{},
+                  Map.reject(usage[:reported_usage] || %{}, fn {_, value} -> is_nil(value) end)
+                )
+
+              ReqLLM.Usage.merge(existing, usage) |> Map.put(:reported_usage, reported)
+            end)
+          else
+            acc
+          end
+
+        acc =
+          if meta[:assistant_actual_model] do
+            Map.update(
+              acc,
+              :usage,
+              %{reported_usage: %{actual_model: meta.assistant_actual_model}},
+              &ReqLLM.Usage.Normalize.with_reported_model(&1, meta.assistant_actual_model)
+            )
           else
             acc
           end

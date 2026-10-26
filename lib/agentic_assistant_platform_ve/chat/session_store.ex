@@ -32,13 +32,6 @@ defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
     end)
   end
 
-  def resume_widget(scope, public_id, origin) do
-    with_locked(scope, public_id, fn session ->
-      require_origin!(scope, session, origin)
-      session
-    end)
-  end
-
   def close(scope, public_id) do
     with_locked(scope, public_id, fn session ->
       session |> Ecto.Changeset.change(status: "closed") |> Repo.update!(@private)

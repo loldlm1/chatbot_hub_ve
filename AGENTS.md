@@ -128,6 +128,11 @@
 - Before debugging read [operations](docs/operations.md#debugging). Use bounded,
   redacted evidence and validated debug correlation; no secrets to external tools.
   Prefer available local guidance; current technical research uses primary sources.
+- Live provider acceptance is explicit through `mix assistant.verify_live`; default tests
+  perform no paid calls/model downloads. Reuse its immutable acceptance ID and cumulative
+  ledger across restarts. Unknown paid cost blocks later dispatch. Acceptance authority
+  is trusted server state, never an HTTP/job/model input; ordinary workers cannot claim
+  that tenant's turns. Preserve current encrypted OAuth generation during recovery.
 - Preserve one-commit-per-sprint/rollback gates. Failed required checks block
   advancement. Report changes, evidence and genuine limits; no inferred deployment.
 - Keep exactly these six first-party narratives. Git retains deleted history;

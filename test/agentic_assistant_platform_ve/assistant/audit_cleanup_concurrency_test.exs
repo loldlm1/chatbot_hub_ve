@@ -73,9 +73,9 @@ defmodule AgenticAssistantPlatformVe.Assistant.AuditCleanupConcurrencyTest do
 
       try do
         assert_receive :transport_closed, 300
+        assert :ok = Task.await(cancelling, 300)
         assert {:ok, permit} = Admission.acquire(scope, name: admission)
         Admission.release(permit, name: admission)
-        assert :ok = Task.await(cancelling, 300)
       after
         send(locker_pid, :release)
         Task.await(locker, 5_000)

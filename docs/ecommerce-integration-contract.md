@@ -225,7 +225,8 @@ unsupported headers or origins are denied.
 
 `conversation` contains `id`, `status`, `expires_at`, `version`. Messages contain
 `role`, `sequence`, `text`. Turns contain `id`, `status`, public `attempt`, immutable
-claim `generation`, bounded `error` and the relative `events` URL. Input is nonempty
+claim `generation`, bounded `error` and the relative `events` URL. Turn status is
+`queued`, `running`, `completed`, `failed` or `cancelled`. Input is nonempty
 UTF-8, at most 1,500 characters/8,000 bytes. Client/retry keys are 8–160 ASCII
 letters, digits, `_` or `-`. Repeated client IDs return one accepted turn/job.
 Retry requires the latest eligible failed/cancelled turn and retains its original
@@ -236,9 +237,10 @@ SSE uses `Accept: text/event-stream`. Frames have `id`, `event`, JSON `data`;
 the DTO contains `id`, `type`, `turn_id`, `attempt`, `generation`, `payload`.
 The closed event vocabulary is `turn.started`, `text.delta`, `tool.started`,
 `tool.completed`, `turn.completed`, `turn.failed`, `turn.cancelled`. Delta payloads
-contain redacted `text`; tool payloads contain allowlisted `name` and status only.
-Completed payloads contain the accepted conversation version and up to five safe
-citations; failed/cancelled payloads contain a bounded reason. No hidden reasoning,
+contain redacted `text`; tool payloads contain allowlisted `name` and `status` only.
+`tool.completed` status may be `completed` or `failed`; the event name alone is
+not success. Completed payload keys are `conversation_version` and `citations`
+(up to five safe cards); failed/cancelled payloads contain a bounded reason. No hidden reasoning,
 tool arguments/results, provider body or credentials enter SSE.
 
 Reconnect with `Last-Event-ID` or `cursor` (not both), preferably also the expected
@@ -247,7 +249,7 @@ deduplicate IDs. Reconnect may repeat a received ID but never creates a new answ
 or provider request. Expired history, foreign/unknown cursors and previous attempts
 return stable errors instead of regeneration. Subscription precedes catch-up and
 committed-row polling covers missed notifications. Heartbeat comments keep idle
-streams observable. Streams detach after 30 seconds; an independent lease also
+streams observable. Healthy streams close gracefully within 30 seconds; an independent lease also
 releases a blocked slow reader. Reconnection is normal. Disconnect leaves durable
 inference running; explicit cancel controls inference. Key/origin revocation or
 expired session access closes an open stream after revalidation. Admission is
@@ -266,6 +268,12 @@ apply; avoid unbounded reconnect loops. Responses use `Cache-Control: no-store`;
 exposed headers are request ID and retry hint. Provider/accounting status remains
 a privileged local/domain operation.
 
+The privileged opt-in acceptance runner pins its OpenRouter model/provider route and
+uses a persistent tenant-bound cumulative cap. A browser capability or ordinary job
+cannot supply that execution authority. The selected model is separate from a validated
+provider-reported model receipt; unknown model/usage/cost remains unknown. These safe
+request receipts are privileged accounting, outside the public SSE contract.
+
 ## Retention
 
 | Data | Limit |
@@ -282,6 +290,8 @@ Dependent events drain within the event budget before user-message/turn deletion
 scoped continuation jobs make progress without waiting for the next daily sweep.
 The lean session identity can remain for retained retrieval provenance. Run/request
 accounting has no conversation-detail FK and survives until its own 90-day prune.
+The acceptance ledger retains content-free commitments independently of 90-day request
+pruning so a restart or pruning cannot reset the paid cap.
 Malformed explicit tenant scope fails before worker/context pruning. Aggregates and action-audit
 policy remain separate. No permanent full transcripts, cross-session accepted
 memory or workflow snapshots remain in the active backend. Never log raw messages,

@@ -1260,10 +1260,25 @@ defmodule ReqLLM.StreamServer do
   # Opt-in application accounting happens on receipt, before queue consumption or cancellation.
   # Failures are fixed markers, never exceptions or raw callback payloads.
   defp observe_assistant_usage(
+         %ReqLLM.StreamChunk{type: :meta, metadata: %{assistant_actual_model: model}} = chunk,
+         observer
+       )
+       when is_function(observer, 1),
+       do:
+         observe_assistant_receipt(chunk, observer, %{
+           reported_usage: %{actual_model: model},
+           assistant_model_only: true
+         })
+
+  defp observe_assistant_usage(
          %ReqLLM.StreamChunk{type: :meta, metadata: %{usage: usage}} = chunk,
          observer
        )
-       when is_function(observer, 1) do
+       when is_function(observer, 1), do: observe_assistant_receipt(chunk, observer, usage)
+
+  defp observe_assistant_usage(chunk, _), do: chunk
+
+  defp observe_assistant_receipt(chunk, observer, usage) do
     case observer.(usage) do
       :ok -> chunk
       _ -> %{chunk | metadata: Map.put(chunk.metadata, :assistant_receipt_error, true)}
@@ -1273,8 +1288,6 @@ defmodule ReqLLM.StreamServer do
   catch
     _, _ -> %{chunk | metadata: Map.put(chunk.metadata, :assistant_receipt_error, true)}
   end
-
-  defp observe_assistant_usage(chunk, _), do: chunk
 
   defp enqueue_chunks(chunks, state) do
     chunks = Enum.map(chunks, &observe_assistant_usage(&1, state.assistant_usage_observer))

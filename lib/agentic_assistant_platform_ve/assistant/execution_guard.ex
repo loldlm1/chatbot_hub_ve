@@ -11,7 +11,7 @@ defmodule AgenticAssistantPlatformVe.Assistant.ExecutionGuard do
   alias AgenticAssistantPlatformVe.Providers.{Admission, Cooldown, Credentials, Model}
   alias AgenticAssistantPlatformVe.Tenants
   alias AgenticAssistantPlatformVe.Tenants.Scope
-  alias AgenticAssistantPlatformVe.Assistant.RequestAccounting
+  alias AgenticAssistantPlatformVe.Assistant.{LiveBudget, RequestAccounting}
   alias AgenticAssistantPlatformVe.Catalog.ProductDocument
 
   @request_limit 8
@@ -49,12 +49,19 @@ defmodule AgenticAssistantPlatformVe.Assistant.ExecutionGuard do
          on_rate_limit: fn ms -> Cooldown.rate_limited(model, ms, name: config.cooldown) end,
          on_text: fn -> public_text(handle) end,
          native_errors: true,
+         provider_options:
+           if(config.live_acceptance, do: LiveBudget.provider_options(), else: []),
          after_request: fn -> call(handle, {:finish, ref}) end
        ] ++
-         RequestAccounting.callbacks(config.scope, config.audit_request, fn ->
-           {pid, token} = handle
-           send(pid, {token, :accounting_failed})
-         end)}
+         RequestAccounting.callbacks(
+           config.scope,
+           config.audit_request,
+           fn ->
+             {pid, token} = handle
+             send(pid, {token, :accounting_failed})
+           end,
+           config.live_acceptance
+         )}
     end
   end
 
@@ -117,6 +124,7 @@ defmodule AgenticAssistantPlatformVe.Assistant.ExecutionGuard do
        token: Keyword.fetch!(opts, :token),
        owner: Process.monitor(Keyword.fetch!(opts, :owner)),
        resolver: Keyword.get(opts, :resolve_connection, &Credentials.resolve/1),
+       live_acceptance: Keyword.get(opts, :live_acceptance),
        admission: Keyword.get(opts, :admission, Admission),
        cooldown: Keyword.get(opts, :cooldown, Cooldown),
        max_output_bytes: min(Keyword.get(opts, :max_output_bytes, 65_536), 65_536),
@@ -177,9 +185,27 @@ defmodule AgenticAssistantPlatformVe.Assistant.ExecutionGuard do
         {:reply, {:error, :request_limit}, state}
 
       true ->
-        case RequestAccounting.dispatched(state.scope, state.requests[ref].audit_request) do
-          :ok -> claim_wire(state, ref, permit, owner)
-          error -> {:reply, error, %{state | accounting_failed: true}}
+        budget = if state.requests[ref].model.provider == :openrouter, do: state.live_acceptance
+
+        result =
+          with :ok <- LiveBudget.authorize(state.scope, state.live_acceptance),
+               :ok <- acceptance_provider(state, state.requests[ref].model.provider),
+               do:
+                 RequestAccounting.dispatched(
+                   state.scope,
+                   state.requests[ref].audit_request,
+                   budget
+                 )
+
+        case result do
+          :ok ->
+            claim_wire(state, ref, permit, owner)
+
+          {:error, :accounting_unavailable} = error ->
+            {:reply, error, %{state | accounting_failed: true}}
+
+          error ->
+            {:reply, error, state}
         end
     end
   end
@@ -389,11 +415,16 @@ defmodule AgenticAssistantPlatformVe.Assistant.ExecutionGuard do
           |> Map.put(:model, model)
           |> Map.put(:request, ref)
           |> Map.put(:audit_request, audit_request)
+          |> Map.put(
+            :live_acceptance,
+            if(model.provider == :openrouter, do: state.live_acceptance)
+          )
           |> Map.update!(:max_output_bytes, &if(purpose == :summary, do: min(&1, 512), else: &1))
 
         tracked = %{
           status: :allocated,
           sent: false,
+          model: model,
           audit_request: audit_request,
           permit: nil,
           monitor: nil,
@@ -403,6 +434,11 @@ defmodule AgenticAssistantPlatformVe.Assistant.ExecutionGuard do
         {:reply, {:ok, config}, put_in(state, [:requests, ref], tracked)}
     end
   end
+
+  defp acceptance_provider(%{live_acceptance: handle}, :openai) when not is_nil(handle),
+    do: {:error, :forbidden}
+
+  defp acceptance_provider(_, _), do: :ok
 
   defp claim_wire(state, ref, permit, owner) do
     tracked = %{

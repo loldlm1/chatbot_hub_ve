@@ -31,6 +31,39 @@ defmodule AgenticAssistantPlatformVe.Assistant.ToolsTest do
     %{scope: scope, guard: guard, product: product, setting: setting}
   end
 
+  test "slow local query embeddings leave time for authoritative lexical tool evidence", ctx do
+    app = :agentic_assistant_platform_ve
+    previous = Application.fetch_env!(app, :rag)
+
+    slow = fn _ ->
+      receive do
+        :never -> []
+      end
+    end
+
+    config =
+      previous
+      |> Keyword.put(:embedding_provider, :bumblebee)
+      |> Keyword.put(:bumblebee, Keyword.put(previous[:bumblebee], :serving_name, slow))
+
+    Application.put_env(app, :rag, config)
+    on_exit(fn -> Application.put_env(app, :rag, previous) end)
+
+    task =
+      Task.async(fn ->
+        Tools.execute(ctx.scope, ctx.guard, "search_products", %{"query" => "zapatos rojos"})
+      end)
+
+    try do
+      assert {:ok, {:ok, %{"products" => [product], "retrieval_mode" => "lexical"}}} =
+               Task.yield(task, 5_500)
+
+      assert product["external_id"] == "synthetic-red"
+    after
+      Task.shutdown(task, :brutal_kill)
+    end
+  end
+
   test "only two native read-only tools exist and all model arguments are closed", ctx do
     assert Enum.map(Tools.native(ctx.scope, ctx.guard), &BeamWeaver.Core.Tool.name/1) == [
              "search_products",

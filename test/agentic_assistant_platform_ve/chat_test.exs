@@ -61,21 +61,27 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       assert resumed.public_id == session.public_id
     end
 
-    test "resume_widget_session/3 preserves widget origin isolation" do
+    test "conversation authorization preserves exact origin and capability isolation" do
       scope = scope_fixture()
-      session = chat_session_fixture(scope, origin: "https://store.example.com")
+      origin = "https://store.example.com"
+      origin_fixture(scope, origin: origin)
+      {:ok, %{session: session, capability: capability}} = Chat.create_conversation(scope, origin)
 
-      assert {:ok, %Session{} = resumed} =
-               Chat.resume_widget_session(
-                 scope,
-                 session.public_id,
-                 "https://store.example.com"
-               )
+      assert {:ok, %Session{id: id}} =
+               Chat.authorize_conversation(scope, session.public_id, origin, capability)
 
-      assert resumed.id == session.id
+      assert id == session.id
 
       assert {:error, :origin_not_allowed} =
-               Chat.resume_widget_session(scope, session.public_id, "https://evil.example.com")
+               Chat.authorize_conversation(
+                 scope,
+                 session.public_id,
+                 "https://evil.example.com",
+                 capability
+               )
+
+      assert {:error, :invalid_session} =
+               Chat.authorize_conversation(scope, session.public_id, origin, "invalid")
     end
 
     test "context functions do not expose sessions across tenants" do

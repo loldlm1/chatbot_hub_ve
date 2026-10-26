@@ -99,15 +99,19 @@ LiveView dependencies or old endpoints still support those bundles/tests.
   potentially billed request. Earlier orphan attempts cannot overwrite a live retry.
 - Native same-conversation summarization keeps a recent window under conservative
   input estimates. Summaries cannot override current facts or grant authority.
-  Safe runs/request accounting preserves unknown usage/cost and explicit zero,
+  Safe runs/request accounting separates selected and provider-reported models, unknown usage/cost and explicit zero,
   independently of seven-day conversation detail; no raw prompt/provider body capture.
   Capability digests, durable attempt events, read-time expiry and scoped pruning
   protect anonymous history. A lean session identity can outlive expired detail.
 - Encrypted tenant provider connections have one primary mode and a fallback that
   starts disabled. OAuth refresh uses short committed leases and generation fencing;
   uncertain rotation cannot supply credentials. Dedicated local OAuth import/refresh
-  was verified. Genuine inference/fallback/semantic-model acceptance is still pending.
-  Quota/reset capability is unavailable on the selected transport.
+  was verified. Genuine OAuth streaming/tools, native summary, enabled/disabled
+  OpenRouter fallback, real cancellation and local semantic retrieval passed the
+  bounded synthetic acceptance matrix on 2026-10-26.
+  Quota/reset capability is unavailable on the selected transport. An opt-in acceptance
+  tenant has a permanent scoped spending ledger and requires trusted execution authority
+  before claim and every wire, including native summaries and fallback.
 - Technical rename and chunk/keyword search are implemented. Nine pinned shared
   skills support four distinct native read-only roles: Phoenix researcher,
   platform reviewer, widget TypeScript and web UI/UX with visual art direction.

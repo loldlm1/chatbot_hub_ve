@@ -33,6 +33,9 @@ defmodule AgenticAssistantPlatformVe.Providers.Connect do
     _ -> {:error, :private_vault_key_required}
   end
 
+  @doc "Owner-private local CLI input, with the same bounds and path checks as credential import."
+  def read_private_source(path), do: private_file(path)
+
   defp persist(scope, attrs, credentials, nil), do: Providers.connect(scope, attrs, credentials)
 
   defp persist(scope, attrs, credentials, id),

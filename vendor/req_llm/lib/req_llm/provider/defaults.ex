@@ -1233,7 +1233,11 @@ defmodule ReqLLM.Provider.Defaults do
     id = Map.get(data, "id", "unknown")
     model_name = Map.get(data, "model", model.id || "unknown")
     choices = Map.get(data, "choices", [])
-    usage = parse_openai_usage(Map.get(data, "usage"), choices)
+
+    usage =
+      parse_openai_usage(Map.get(data, "usage"), choices)
+      |> ReqLLM.Usage.Normalize.with_reported_model(data["model"])
+
     first_choice = Enum.at(choices, 0, %{})
 
     finish_reason = parse_openai_finish_reason(Map.get(first_choice, "finish_reason"))
@@ -1375,7 +1379,7 @@ defmodule ReqLLM.Provider.Defaults do
           []
       end
 
-    choices_chunks ++ usage_chunks
+    ReqLLM.Usage.Normalize.reported_model_chunks(data["model"]) ++ choices_chunks ++ usage_chunks
   end
 
   # Handle terminal [DONE] event

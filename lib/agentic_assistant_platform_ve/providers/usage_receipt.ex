@@ -5,6 +5,12 @@ defmodule AgenticAssistantPlatformVe.Providers.UsageReceipt do
   @counts [:input_tokens, :output_tokens, :total_tokens, :cached_tokens, :reasoning_tokens]
 
   def observe(usage, model, opts) do
+    with :ok <- observe_model(usage, opts), do: observe_usage(usage, model, opts)
+  end
+
+  defp observe_usage(%{assistant_model_only: true}, _model, _opts), do: :ok
+
+  defp observe_usage(usage, model, opts) do
     case opts[:on_reported_usage] do
       callback when is_function(callback, 1) ->
         case callback.(project(usage, model.provider)) do
@@ -20,6 +26,27 @@ defmodule AgenticAssistantPlatformVe.Providers.UsageReceipt do
   catch
     _, _ -> {:error, :accounting_unavailable}
   end
+
+  defp observe_model(usage, opts) do
+    value = if is_map(usage), do: get_in(usage, [:reported_usage, :actual_model])
+
+    case {actual_model(value), opts[:on_reported_model]} do
+      {name, callback} when is_binary(name) and is_function(callback, 1) ->
+        case callback.(name) do
+          {:error, _} -> {:error, :accounting_unavailable}
+          _ -> :ok
+        end
+
+      _ ->
+        :ok
+    end
+  rescue
+    _ -> {:error, :accounting_unavailable}
+  catch
+    _, _ -> {:error, :accounting_unavailable}
+  end
+
+  def actual_model(value), do: ReqLLM.Usage.Normalize.reported_model(value)[:actual_model]
 
   def stream(response, _model, _opts) do
     stream =

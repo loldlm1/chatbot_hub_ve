@@ -10,18 +10,35 @@ defmodule ReqLLM.Usage.Normalize do
   @doc false
   def reported_usage(raw, format) do
     raw = if is_map(raw), do: raw, else: %{}
-    {input, output} = if format == :chat, do: {"prompt_tokens", "completion_tokens"}, else: {"input_tokens", "output_tokens"}
-    cached = if format == :chat do
-      reported_detail(raw, "prompt_tokens_details", "cached_tokens")
-    else
-      first_reported_count([reported_detail(raw, "input_tokens_details", "cached_tokens"), reported_detail(raw, "prompt_tokens_details", "cached_tokens")])
-    end
-    reasoning = if format == :chat do
-      reported_detail(raw, "completion_tokens_details", "reasoning_tokens")
-    else
-      first_reported_count([raw["reasoning_tokens"], reported_detail(raw, "output_tokens_details", "reasoning_tokens"), reported_detail(raw, "completion_tokens_details", "reasoning_tokens")])
-    end
+
+    {input, output} =
+      if format == :chat,
+        do: {"prompt_tokens", "completion_tokens"},
+        else: {"input_tokens", "output_tokens"}
+
+    cached =
+      if format == :chat do
+        reported_detail(raw, "prompt_tokens_details", "cached_tokens")
+      else
+        first_reported_count([
+          reported_detail(raw, "input_tokens_details", "cached_tokens"),
+          reported_detail(raw, "prompt_tokens_details", "cached_tokens")
+        ])
+      end
+
+    reasoning =
+      if format == :chat do
+        reported_detail(raw, "completion_tokens_details", "reasoning_tokens")
+      else
+        first_reported_count([
+          raw["reasoning_tokens"],
+          reported_detail(raw, "output_tokens_details", "reasoning_tokens"),
+          reported_detail(raw, "completion_tokens_details", "reasoning_tokens")
+        ])
+      end
+
     cost = raw["cost"]
+
     %{
       input_tokens: reported_count(raw[input]),
       output_tokens: reported_count(raw[output]),
@@ -32,9 +49,40 @@ defmodule ReqLLM.Usage.Normalize do
     }
   end
 
-  defp reported_count(value) when is_integer(value) and value >= 0 and value <= 9_223_372_036_854_775_807, do: value
+  @doc false
+  def reported_model(value) when is_binary(value) and byte_size(value) <= 160 do
+    if Regex.match?(~r/\A[A-Za-z0-9][A-Za-z0-9._:\/-]{0,159}\z/, value) and
+         not String.starts_with?(value, ["sk-", "cvc_", "eyJ"]),
+       do: %{actual_model: value},
+       else: %{}
+  end
+
+  def reported_model(_), do: %{}
+
+  @doc false
+  def reported_model_chunks(value) do
+    case reported_model(value) do
+      %{actual_model: model} -> [ReqLLM.StreamChunk.meta(%{assistant_actual_model: model})]
+      _ -> []
+    end
+  end
+
+  @doc false
+  def with_reported_model(usage, value) do
+    Map.update(
+      usage,
+      :reported_usage,
+      reported_model(value),
+      &Map.merge(&1, reported_model(value))
+    )
+  end
+
+  defp reported_count(value)
+       when is_integer(value) and value >= 0 and value <= 9_223_372_036_854_775_807, do: value
+
   defp reported_count(_), do: nil
   defp first_reported_count(values), do: Enum.find_value(values, &reported_count/1)
+
   defp reported_detail(raw, key, field) do
     case raw[key] do
       details when is_map(details) -> details[field]

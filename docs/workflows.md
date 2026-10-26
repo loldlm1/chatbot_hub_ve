@@ -13,7 +13,9 @@ capabilities authorize one conversation and never select a tenant or provider.
 then reserves a user/reply sequence pair and inserts user message, turn and Oban job
 in one transaction. Repeated client IDs return the accepted turn. A conversation
 runs one turn at a time; other conversations can proceed under admission limits.
-`Chat.submit_owner_turn` reloads active owner authority before using the same service.
+`Chat.submit_owner_turn(active_owner, scope, session_id, origin, client_turn_id, input)`
+reloads active owner authority before using the same service and returns the durable
+accepted turn/job result. The caller supplies freshly authorized tenant scope.
 No management HTTP endpoint or separate privileged inference engine is introduced.
 
 The worker reconstructs trusted tenant scope from persisted identity. Claiming a
@@ -44,6 +46,9 @@ embeddings are offline evidence, not proof of real inference or semantic quality
 One application execution guard covers answers, native summary requests and fallback:
 
 - At most eight actual model requests and four tool rounds per turn.
+- Native tool calls have six seconds; query embeddings get two seconds to leave
+  time for the existing lexical fallback. An orphaned tool start fails the turn
+  before later model text or final acceptance and emits only failed tool status.
 - A 120-second total deadline and at most 45 seconds per provider request.
 - Per-node admission defaults to 50 global and five concurrent requests per tenant;
   permits close on success, failure, cancellation or owner termination.
@@ -107,12 +112,33 @@ Summaries expire with the conversation, at most seven days, and never override f
 
 ## Safe evidence and recovery
 
+Privileged local inspection can call `Providers.list(scope)` for safe connection
+projections and `Assistant.Audit.get_request(scope, request_id)` for an owned
+accounting receipt. `mix assistant.status --tenant-public-id <public-id>` reports
+connections and quota capability, without inference or refresh; it is not a run list.
+A future owner interface must authorize the owner and tenant before these reads.
+For a turn's bounded request list, join `Assistant.RunRequest` to `Assistant.Run`
+on `run_id`, filter both `tenant_id` values to `scope.tenant_id` and the run's
+`turn_public_id` to the owned turn's public ID, order and limit the result. Project only IDs,
+selected/actual model, purpose, status, token counts and known/unknown cost.
+Never expose arbitrary Ecto rows, provider payloads, prompts or credentials.
+
 `assistant_runs` and `assistant_run_requests` retain bounded identity, model/provider,
 outcome, timing, tool counters, configuration hashes and known-or-unknown usage/cost.
-Unknown provider usage/cost stays null; explicit zero stays zero. Provider-reported
+Selected model and validated provider-reported actual model are distinct. Model-only
+receipts never manufacture numeric usage. Unknown provider usage/cost stays null; explicit zero stays zero. Provider-reported
 cost is distinct from an application estimate. No native normalized zero or catalog
 price is substituted for missing provider receipt evidence. Generic domain counts
 remain separate from this accounting; no pricing/economics administration is retained.
+
+The opt-in live runner persists an immutable acceptance ID, tenant, limit and pinned
+model/provider/pricing fingerprint. Each actual OpenRouter wire commits US$0.10;
+commitments are never refunded. One paid request may remain unresolved at a time.
+Unknown terminal cost blocks the next paid wire; a later higher receipt is retained
+and an overshoot halts the ledger. Native summaries and fallback share the same
+wire guard. The ledger survives request pruning and process restarts. Its presence
+requires trusted acceptance authority before claim and every dispatch, including
+competing workers; no browser/model field can grant that authority.
 
 Raw tracing is disabled before capture, including inherited trace context.
 The narrow native library adaptations are recorded in

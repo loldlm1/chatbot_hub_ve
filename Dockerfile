@@ -36,8 +36,6 @@ COPY config/config.exs config/${MIX_ENV}.exs config/
 RUN mix deps.compile
 
 COPY priv priv
-COPY docs/diagrams/agentic-workflow-builder docs/diagrams/agentic-workflow-builder
-COPY docs/fixtures/agentic-workflow-builder docs/fixtures/agentic-workflow-builder
 COPY lib lib
 
 RUN mix compile

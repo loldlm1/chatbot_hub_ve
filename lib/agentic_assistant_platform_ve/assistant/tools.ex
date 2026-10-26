@@ -96,6 +96,8 @@ defmodule AgenticAssistantPlatformVe.Assistant.Tools do
   defp run(scope, guard, "search_products", args, opts) do
     retrieval_opts =
       Keyword.take(opts, [:use_embeddings, :embedding_query, :trace])
+      # Leave time for the existing lexical fallback within the native six-second tool limit.
+      |> Keyword.put(:timeout, 2_000)
       |> Keyword.put(:top_k, Map.get(args, "limit", 5))
 
     with {:ok, context} <- RAG.retrieve_products(scope, args["query"], retrieval_opts),

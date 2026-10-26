@@ -38,6 +38,109 @@ defmodule AgenticAssistantPlatformVe.Assistant.EngineTest do
     }
   end
 
+  test "the live cancellation observer acknowledges every native delta and signals only once",
+       ctx do
+    alias AgenticAssistantPlatformVe.Assistant.{Engine, ExecutionGuard, LiveHarness}
+    alias BeamWeaver.Stream.{Envelope, Events}
+
+    model = %AgenticAssistantPlatformVe.Providers.Model{
+      tenant_id: ctx.scope.tenant_id,
+      connection_id: ctx.primary.id,
+      provider: :openai,
+      model: "gpt-4.1-mini"
+    }
+
+    {:ok, guard} = ExecutionGuard.open(ctx.scope, [model])
+    text = String.duplicate("Synthetic content. ", 20)
+    callback = LiveHarness.first_delta_callback(self())
+
+    try do
+      assert {:ok, result} =
+               Engine.consume(
+                 [
+                   %Envelope{event: %Events.Token{text: text}},
+                   %Envelope{event: %Events.Token{text: text}}
+                 ],
+                 guard,
+                 on_event: callback
+               )
+
+      assert result == text <> text
+      assert_receive :live_first_delta
+      refute_received :live_first_delta
+      assert :ok = callback.(%{type: :delta, text: "Later"})
+      refute_received :live_first_delta
+    after
+      ExecutionGuard.close(guard)
+    end
+  end
+
+  test "a native tool task timeout cannot become an accepted answer or leak later text", ctx do
+    alias AgenticAssistantPlatformVe.Assistant.{Engine, ExecutionGuard}
+    alias BeamWeaver.Agent.ToolNode
+    alias BeamWeaver.Core.{Message, Tool}
+    alias BeamWeaver.Stream.{Envelope, Events}
+    owner = self()
+
+    tool =
+      Tool.from_function!(
+        name: "search_products",
+        description: "Synthetic blocked tool",
+        input_schema: %{"type" => "object", "properties" => %{}},
+        handler: fn _, _ ->
+          receive do
+            :never -> {:ok, "unused"}
+          end
+        end
+      )
+
+    [%Message{role: :tool, metadata: %{status: "error"}}] =
+      ToolNode.invoke(
+        ToolNode.new([tool], timeout: 100),
+        [%{id: "call_timeout", name: "search_products", args: %{}}],
+        %{
+          stream_writer: fn event ->
+            send(owner, {:native_timeout_event, event})
+            :ok
+          end
+        }
+      )
+
+    assert_receive {:native_timeout_event, %Events.ToolStart{} = started}
+    refute_received {:native_timeout_event, %Events.ToolFinish{}}
+
+    model = %AgenticAssistantPlatformVe.Providers.Model{
+      tenant_id: ctx.scope.tenant_id,
+      connection_id: ctx.primary.id,
+      provider: :openai,
+      model: "gpt-4.1-mini"
+    }
+
+    opts = [
+      on_event: fn event ->
+        send(owner, {:projected_timeout, event})
+        :ok
+      end
+    ]
+
+    for rest <- [[%Envelope{event: %Events.Token{text: "unaccepted text"}}], []] do
+      {:ok, guard} = ExecutionGuard.open(ctx.scope, [model])
+
+      try do
+        assert {:error, :tool_unavailable} =
+                 Engine.consume([%Envelope{event: started} | rest], guard, opts)
+
+        assert_receive {:projected_timeout,
+                        %{type: :tool_status, phase: :failed, name: "search_products"}}
+
+        refute_received {:projected_timeout, %{type: :delta}}
+        assert {:error, :cancelled} = ExecutionGuard.check(guard)
+      after
+        ExecutionGuard.close(guard)
+      end
+    end
+  end
+
   test "native stream emits only projected deltas and persists the actual request receipt", ctx do
     parent = self()
 

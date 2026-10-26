@@ -186,8 +186,14 @@ defmodule ReqLLM.Providers.OpenAI.ResponsesAPI do
 
   @impl true
   def decode_stream_event(event, model) do
-    event
-    |> decode_single_stream_event(model)
+    actual_model =
+      case event do
+        %{data: %{"response" => %{"model" => value}}} -> value
+        _ -> nil
+      end
+
+    (ReqLLM.Usage.Normalize.reported_model_chunks(actual_model) ++
+       decode_single_stream_event(event, model))
     |> ReqLLM.Providers.OpenAI.MultiAgent.stamp_chunks(
       if(is_map(event), do: Map.get(event, :data), else: nil)
     )
@@ -2388,7 +2394,9 @@ defmodule ReqLLM.Providers.OpenAI.ResponsesAPI do
 
     base_usage = response_token_usage(usage_data)
 
-    usage = normalize_responses_usage(base_usage, body)
+    usage =
+      normalize_responses_usage(base_usage, body)
+      |> ReqLLM.Usage.Normalize.with_reported_model(body["model"])
 
     refusals = extract_refusals_from_segments(output_segments)
 

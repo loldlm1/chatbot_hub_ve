@@ -1,7 +1,0 @@
-# Staging destination marker.
-#
-# The base `config/deploy.yml` is already staging-specific for the current
-# raw IP:PORT phase. Keep this file so `kamal ... -d staging` is explicit and
-# future production config can diverge cleanly.
-
-require_destination: true
