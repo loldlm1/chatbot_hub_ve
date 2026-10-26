@@ -1,0 +1,54 @@
+defmodule AgenticAssistantPlatformVe.Providers.UsageReceipt do
+  @moduledoc "Closed provider-reported facts, distinct from normalized estimates and zeros."
+  alias AgenticAssistantPlatformVe.Providers.ReqLLMTransport.DispatchError
+
+  @counts [:input_tokens, :output_tokens, :total_tokens, :cached_tokens, :reasoning_tokens]
+
+  def observe(usage, model, opts) do
+    case opts[:on_reported_usage] do
+      callback when is_function(callback, 1) ->
+        case callback.(project(usage, model.provider)) do
+          {:error, _} -> {:error, :accounting_unavailable}
+          _ -> :ok
+        end
+
+      _ ->
+        :ok
+    end
+  rescue
+    _ -> {:error, :accounting_unavailable}
+  catch
+    _, _ -> {:error, :accounting_unavailable}
+  end
+
+  def stream(response, _model, _opts) do
+    stream =
+      Stream.map(response.stream, fn
+        %ReqLLM.StreamChunk{metadata: %{assistant_receipt_error: true}} ->
+          raise DispatchError, reason: :accounting_unavailable
+
+        chunk ->
+          chunk
+      end)
+
+    %{response | stream: stream}
+  end
+
+  def project(usage, provider) do
+    receipt = if is_map(usage), do: Map.get(usage, :reported_usage), else: nil
+    receipt = if is_map(receipt), do: receipt, else: %{}
+    counts = Map.new(@counts, fn key -> {key, count(receipt[key])} end)
+    cost = receipt[:provider_cost]
+
+    Map.put(
+      counts,
+      :provider_cost,
+      if(provider == :openrouter and is_number(cost) and cost >= 0, do: cost, else: nil)
+    )
+  end
+
+  defp count(value) when is_integer(value) and value >= 0 and value <= 9_223_372_036_854_775_807,
+    do: value
+
+  defp count(_), do: nil
+end

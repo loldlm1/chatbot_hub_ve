@@ -1,10 +1,8 @@
 defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
   alias AgenticAssistantPlatformVe.Chat.PromptXml
-  alias AgenticAssistantPlatformVe.LLM.PromptBudget
   alias AgenticAssistantPlatformVe.Tenants.AssistantProfile
 
   @default_character_budget 1_800
-  @planner_character_budget 1_000
   @max_warning_count 5
 
   def compile(profile, opts \\ [])
@@ -14,14 +12,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
 
   def compile(%AssistantProfile{}, _opts), do: nil
   def compile(_profile, _opts), do: nil
-
-  def compile_for_planner(profile, opts \\ [])
-
-  def compile_for_planner(%AssistantProfile{enabled: true} = profile, opts),
-    do: profile |> planner_preview(opts) |> Map.get(:content)
-
-  def compile_for_planner(%AssistantProfile{}, _opts), do: nil
-  def compile_for_planner(_profile, _opts), do: nil
 
   def preview(profile, opts \\ [])
 
@@ -37,23 +27,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
 
   def preview(_profile, opts) do
     budget = Keyword.get(opts, :character_budget, @default_character_budget)
-    empty_preview(budget)
-  end
-
-  def planner_preview(profile, opts \\ [])
-
-  def planner_preview(%AssistantProfile{enabled: true} = profile, opts) do
-    budget = Keyword.get(opts, :character_budget, @planner_character_budget)
-
-    build_preview(
-      planner_lines(profile),
-      budget,
-      warnings(profile)
-    )
-  end
-
-  def planner_preview(_profile, opts) do
-    budget = Keyword.get(opts, :character_budget, @planner_character_budget)
     empty_preview(budget)
   end
 
@@ -99,22 +72,6 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
     |> String.split("\n", trim: true)
   end
 
-  defp planner_lines(profile) do
-    profile =
-      profile
-      |> profile_context()
-      |> Map.drop(["customer_segments"])
-
-    [
-      PromptXml.render("nicho_del_asistente", profile, item_tags: profile_item_tags()),
-      PromptXml.rules("politica_del_nicho", [
-        "Usa este nicho solo para interpretar intencion, terminos y desambiguacion."
-      ])
-    ]
-    |> Enum.join("\n")
-    |> String.split("\n", trim: true)
-  end
-
   defp profile_context(%AssistantProfile{} = profile) do
     %{
       "store_domain" => profile.store_domain,
@@ -144,7 +101,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
     %{
       content: empty_to_nil(content),
       character_count: String.length(content),
-      token_estimate: PromptBudget.estimate_tokens(content),
+      token_estimate: estimate_tokens(content),
       character_budget: budget,
       truncated?: truncated?,
       warnings: warnings
@@ -274,4 +231,11 @@ defmodule AgenticAssistantPlatformVe.Chat.TenantExpertise do
 
   defp empty_to_nil(""), do: nil
   defp empty_to_nil(value), do: value
+  # Preserve this display-only estimate independently of retired LLM routing.
+  defp estimate_tokens(content) do
+    case String.trim(content) do
+      "" -> 0
+      text -> max(div(String.length(text) + 3, 4), 1)
+    end
+  end
 end

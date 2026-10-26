@@ -1,7 +1,7 @@
 defmodule AgenticAssistantPlatformVe.RAG.Query do
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
   alias AgenticAssistantPlatformVe.Chat.Redactor
   alias AgenticAssistantPlatformVe.RAG.RetrievalScope
+  alias AgenticAssistantPlatformVe.Tenants
   alias AgenticAssistantPlatformVe.Tenants.Scope
 
   @enforce_keys [:retrieval_scope, :text_redacted, :query_hash, :top_k]
@@ -28,24 +28,49 @@ defmodule AgenticAssistantPlatformVe.RAG.Query do
   def new(scope, text, opts \\ [])
 
   def new(%Scope{} = scope, text, opts) when is_binary(text) do
-    scope
-    |> RetrievalScope.from_tenant_scope()
-    |> build(text, opts)
+    with {:ok, current} <- Tenants.ensure_active_scope(scope) do
+      current
+      |> RetrievalScope.from_tenant_scope()
+      |> build(text, opts)
+    end
   end
 
-  def new(%RuntimeScope{} = scope, text, opts) when is_binary(text) do
-    scope
-    |> RetrievalScope.from_runtime_scope()
-    |> build(text, opts)
-  end
-
-  def new(%RetrievalScope{} = scope, text, opts) when is_binary(text) do
-    build(scope, text, opts)
-  end
+  def new(%RetrievalScope{}, _text, _opts), do: {:error, :invalid_retrieval_scope}
 
   def new(%Scope{}, _text, _opts), do: {:error, :invalid_query}
-  def new(%RuntimeScope{}, _text, _opts), do: {:error, :invalid_query}
-  def new(%RetrievalScope{}, _text, _opts), do: {:error, :invalid_query}
+  def new(_, _, _), do: {:error, :invalid_retrieval_scope}
+
+  def authorize(%__MODULE__{tenant_scope: %Scope{} = scope} = query) do
+    with {:ok, current} <- Tenants.ensure_active_scope(scope),
+         true <- tenant_query?(query, current) do
+      build(RetrievalScope.from_tenant_scope(current), query.text_redacted, top_k: query.top_k)
+    else
+      false -> {:error, :invalid_retrieval_scope}
+      error -> error
+    end
+  end
+
+  def authorize(_query), do: {:error, :invalid_retrieval_scope}
+
+  defp tenant_query?(query, scope) do
+    case query.retrieval_scope do
+      %RetrievalScope{
+        scope_type: "tenant",
+        tenant_id: id,
+        tenant_public_id: public,
+        tenant_scope: original,
+        allowed_tenant_ids: [id]
+      } ->
+        id == scope.tenant_id and public == scope.tenant_public_id and
+          original == query.tenant_scope and query.allowed_tenant_ids == [id] and
+          is_integer(query.top_k) and query.top_k in 1..5 and
+          is_binary(query.text_redacted) and
+          query.query_hash == :crypto.hash(:sha256, query.text_redacted)
+
+      _ ->
+        false
+    end
+  end
 
   def searchable?(%__MODULE__{text_redacted: text}) do
     text

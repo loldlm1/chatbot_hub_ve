@@ -43,9 +43,7 @@ config :agentic_assistant_platform_ve, Oban, testing: :manual
 config :agentic_assistant_platform_ve,
   token_digest_secret: "test-token-digest-secret-for-hmac-only"
 
-config :agentic_assistant_platform_ve, :provider_system_env_enabled, false
-
-config :agentic_assistant_platform_ve, :llm,
+config :agentic_assistant_platform_ve, :providers,
   provider_pacing: [
     enabled: false
   ]

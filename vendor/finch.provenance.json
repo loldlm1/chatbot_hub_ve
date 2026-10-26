@@ -1,6 +1,7 @@
 {
   "authorization": "Q12 A: necessary local dependency/privacy fixes; main-only reviewed source adaptation.",
   "changes": {
+    "lib/finch.ex": "Opt-in private pre-reducer observer preserves native request/response accumulator and result shapes, observes rate-limit headers before body completion/failure, and is removed before telemetry. Selected provider requests explicitly disable native read-only-pool retries; unconfigured callers keep upstream behavior.",
     "lib/finch/telemetry.ex": "Closed pre-emission metadata/measurements projection, including native span exception handling; preserve transport, result and error semantics."
   },
   "hex_inner_checksum": "4022b6194e907b6d9b597c168001cac38e488a35fe36cef9d8297e3159782510",
@@ -9,7 +10,7 @@
   "local_sha256": {
     "LICENSE.md": "2c3c57158df2131ff09f57d9c7850da0844910f0fa8ac60294dd9396e3672e81",
     "README.md": "1e0651c6a8edab8893283508ee4e22935e6215c772d8594008961f703315772f",
-    "lib/finch.ex": "82cadf178dc350810617f116bd4c8262945e3664f684789842905c3e6afbaa9d",
+    "lib/finch.ex": "b17d7d361c97cd920c71e0348dec8ab94b0778f600d77186c7ca448704ec6734",
     "lib/finch/error.ex": "91341f79feb572ff7359aa97b8cb7dce0f11cc13d46b018c623c2280fb5c5382",
     "lib/finch/http1/conn.ex": "a68df374bcaf6d624144b6b7a315632d1af7d4f4f0d7c02dc47692286a1b1443",
     "lib/finch/http1/pool.ex": "12cf679336a003b2cff2afd55446482443035ad7ea1a522d6dd642ec9489e217",

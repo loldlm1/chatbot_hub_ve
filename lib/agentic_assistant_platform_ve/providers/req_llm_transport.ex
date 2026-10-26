@@ -13,6 +13,8 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
   alias BeamWeaver.Stream, as: BWStream
   alias ReqLLM.Context
   alias ReqLLM.StreamResponse
+  alias AgenticAssistantPlatformVe.Providers.ResponseBound
+  alias AgenticAssistantPlatformVe.Providers.UsageReceipt
 
   @timeout 45_000
   @usage_keys ~w(input_tokens output_tokens total_tokens cached_tokens reasoning_tokens total_cost input_cost output_cost)a
@@ -26,9 +28,33 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
   def invoke(model, messages, opts) do
     opts = with_deadline(opts)
 
+    result = invoke_request(model, messages, opts)
+
+    status =
+      case result do
+        {:ok, _} -> :completed
+        {:error, :cancelled} -> :cancelled
+        _ -> :failed
+      end
+
+    reason =
+      case result do
+        {:error, reason} -> reason
+        _ -> nil
+      end
+
+    outcome = report_outcome(opts, status, reason)
+    with :ok <- guard(opts), :ok <- outcome, do: result
+  after
+    after_request(opts)
+  end
+
+  defp invoke_request(model, messages, opts) do
     with {:ok, context, request_opts} <- prepare(model, messages, opts, :invoke),
          {:ok, response} <- ReqLLM.generate_text(spec(model), context, request_opts),
+         :ok <- UsageReceipt.observe(response.usage, model, opts),
          :ok <- guard(opts),
+         :ok <- output_bound(response, opts),
          {:ok, answer} <- answer(response, model) do
       {:ok, answer}
     else
@@ -57,17 +83,18 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
          {:ok, response} <- ReqLLM.stream_text(spec(model), context, request_opts) do
       initialize_stream(response, model, opts)
     else
-      {:error, reason} -> %{error: safe_error(reason), terminal: false}
+      {:error, reason} -> %{error: safe_error(reason), terminal: false, opts: opts}
     end
   rescue
-    _error -> %{error: :provider_unavailable, terminal: false}
+    _error -> %{error: :provider_unavailable, terminal: false, opts: opts}
   catch
-    :exit, _reason -> %{error: :provider_unavailable, terminal: false}
+    :exit, _reason -> %{error: :provider_unavailable, terminal: false, opts: opts}
   end
 
   defp initialize_stream(response, model, opts) do
     try do
       if register = opts[:register_cancel], do: register.(fn -> safe_close(response) end)
+      response = UsageReceipt.stream(response, model, opts)
 
       %{
         response: response,
@@ -82,11 +109,11 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
     rescue
       _error ->
         safe_close(response)
-        %{error: :provider_unavailable, terminal: false}
+        %{error: :provider_unavailable, terminal: false, opts: opts}
     catch
       _kind, _reason ->
         safe_close(response)
-        %{error: :provider_unavailable, terminal: false}
+        %{error: :provider_unavailable, terminal: false, opts: opts}
     end
   end
 
@@ -119,6 +146,7 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
   defp project(%{type: :text_delta, data: text}, state) when is_binary(text) do
     if byte_size(state.text) + byte_size(text) <=
          Keyword.get(state.opts, :max_output_bytes, 65_536) do
+      if text != "" and state.opts[:on_text], do: state.opts[:on_text].()
       events = [event(:token, text), event(:message_chunk, %AIChunk{content: text})]
       {events, %{state | text: state.text <> text}}
     else
@@ -149,7 +177,9 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
 
   defp project(%{type: :finish, data: %{finish_reason: reason}}, state)
        when reason in [:stop, :tool_calls, :length] do
-    with :ok <- guard(state.opts) do
+    outcome = report_outcome(state.opts, :completed, nil)
+
+    with :ok <- guard(state.opts), :ok <- outcome do
       message = message(state.text, state.calls, state.usage, reason, state.model)
 
       {[event(:message, message), event(:done, result: message, usage: state.usage)],
@@ -164,7 +194,19 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
   defp project(%{type: :error, data: error}, state), do: terminal_error(safe_error(error), state)
   defp project(_event, state), do: {[], state}
 
-  defp terminal_error(reason, state), do: {[event(:error, reason)], %{state | terminal: true}}
+  defp terminal_error(reason, state) do
+    cleanup(state)
+    status = if reason == :cancelled, do: :cancelled, else: :failed
+
+    reason =
+      case report_outcome(state.opts, status, reason) do
+        :ok -> reason
+        _ -> :accounting_unavailable
+      end
+
+    {[event(:error, reason)], %{state | terminal: true}}
+  end
+
   defp event(type, value), do: BWStream.envelope(BWStream.event(type, value))
 
   defp pull({:enumerable, enumerable}) do
@@ -178,6 +220,12 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
   defp pulled(_done), do: :done
 
   defp close(state) do
+    cleanup(state)
+    if not state[:terminal], do: report_outcome(state[:opts] || [], :cancelled, :cancelled)
+    :ok
+  end
+
+  defp cleanup(state) do
     if response = state[:response], do: safe_close(response)
 
     if match?({:continuation, _}, state[:iterator]) do
@@ -190,6 +238,8 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
     _error -> :ok
   catch
     :exit, _reason -> :ok
+  after
+    after_request(state[:opts] || [])
   end
 
   defp safe_close(response) do
@@ -222,7 +272,7 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
         request_opts =
           request_opts
           |> Keyword.merge(credentials(connection))
-          |> Keyword.merge(dispatch_options(mode, opts, connection))
+          |> Keyword.merge(dispatch_options(mode, opts, connection, model))
 
         request_opts =
           if connection[:base_url],
@@ -241,12 +291,23 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
     end
   end
 
-  defp dispatch_options(:stream, opts, connection) do
+  defp dispatch_options(:stream, opts, connection, model) do
     [
+      req_http_options: [
+        finch_private: %{
+          assistant_on_reported_usage: fn usage -> UsageReceipt.observe(usage, model, opts) end
+        }
+      ],
       on_finch_request: fn request ->
         case guard(opts) do
           :ok ->
-            Finch.Request.put_private(request, :req_llm_before_dispatch, fn ->
+            request
+            |> Finch.Request.put_private(:assistant_max_response_bytes, ResponseBound.limit(opts))
+            |> Finch.Request.put_private(:assistant_no_pool_retry, true)
+            |> Finch.Request.put_private(:assistant_on_response_headers, fn status, headers ->
+              ResponseBound.observe_headers(status, headers, opts[:on_rate_limit])
+            end)
+            |> Finch.Request.put_private(:req_llm_before_dispatch, fn ->
               dispatch_guard(opts, connection)
             end)
 
@@ -257,14 +318,31 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
     ]
   end
 
-  defp dispatch_options(:invoke, opts, connection) do
+  defp dispatch_options(:invoke, opts, connection, _model) do
     [
       req_http_options: [
         redirect: false,
+        compressed: false,
+        finch_private: %{
+          assistant_no_pool_retry: true,
+          assistant_before_stream_reducer: fn
+            {:headers, headers}, {_request, %Req.Response{status: status}} ->
+              ResponseBound.observe_headers(status, headers, opts[:on_rate_limit])
+
+            _, _ ->
+              :ok
+          end
+        },
         adapter: fn request ->
           case dispatch_guard(opts, connection) do
-            :ok -> Req.Finch.run(request)
-            {:error, reason} -> {request, %DispatchError{reason: reason}}
+            :ok ->
+              request
+              |> ResponseBound.collect(ResponseBound.limit(opts))
+              |> Req.Finch.run()
+              |> ResponseBound.finish()
+
+            {:error, reason} ->
+              {request, %DispatchError{reason: reason}}
           end
         end
       ]
@@ -273,6 +351,7 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
 
   defp dispatch_guard(opts, connection) do
     with :ok <- guard(opts),
+         :ok <- connection_guard(connection),
          :ok <- before_wire(opts),
          :ok <- connection_guard(connection),
          do: guard(opts)
@@ -280,6 +359,32 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
 
   defp before_wire(opts) do
     if callback = opts[:before_wire], do: callback.(), else: :ok
+  end
+
+  defp report_outcome(opts, status, reason) do
+    case opts[:on_request_outcome] do
+      callback when is_function(callback, 2) ->
+        case callback.(status, reason) do
+          :ok -> :ok
+          _ -> {:error, :accounting_unavailable}
+        end
+
+      _ ->
+        :ok
+    end
+  rescue
+    _ -> {:error, :accounting_unavailable}
+  catch
+    _, _ -> {:error, :accounting_unavailable}
+  end
+
+  defp after_request(opts) do
+    if callback = opts[:after_request], do: callback.()
+    :ok
+  rescue
+    _ -> :ok
+  catch
+    :exit, _ -> :ok
   end
 
   defp connection_guard(
@@ -381,6 +486,11 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
 
   defp answer(_response, _model), do: {:error, :invalid_provider_response}
 
+  defp output_bound(response, opts) do
+    if byte_size(ReqLLM.Response.text(response) || "") <=
+         Keyword.get(opts, :max_output_bytes, 65_536), do: :ok, else: {:error, :output_limit}
+  end
+
   defp tool_call(%{metadata: %{error: {:args_lost, _}}}),
     do: {:error, :invalid_provider_response}
 
@@ -429,8 +539,17 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
   defp guard(opts) do
     cond do
       opts[:deadline] <= now() -> {:error, :deadline_exceeded}
+      is_function(opts[:execution_check], 0) -> checked_execution(opts[:execution_check])
       is_function(opts[:cancelled?], 0) and opts[:cancelled?].() -> {:error, :cancelled}
       true -> :ok
+    end
+  end
+
+  defp checked_execution(callback) do
+    case callback.() do
+      :ok -> :ok
+      {:error, reason} -> {:error, safe_error(reason)}
+      _ -> {:error, :forbidden}
     end
   end
 
@@ -447,7 +566,22 @@ defmodule AgenticAssistantPlatformVe.Providers.ReqLLMTransport do
               :deadline_exceeded,
               :cancelled,
               :rate_limited,
-              :output_limit
+              :output_limit,
+              :request_limit,
+              :request_already_sent,
+              :capacity_limited,
+              :provider_cooldown,
+              :accounting_unavailable,
+              :tenant_inactive,
+              :invalid_scope,
+              :not_found,
+              :provider_authentication_failed,
+              :provider_timeout,
+              :event_unavailable,
+              :stale_attempt,
+              :stale_conversation,
+              :session_expired,
+              :session_closed
             ],
        do: reason
 

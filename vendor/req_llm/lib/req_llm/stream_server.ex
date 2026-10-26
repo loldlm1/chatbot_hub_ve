@@ -82,6 +82,7 @@ defmodule ReqLLM.StreamServer do
     :provider_mod,
     :model,
     :pricing_context,
+    :assistant_usage_observer,
     :http_task,
     :fixture_path,
     :fixture_backend,
@@ -173,6 +174,7 @@ defmodule ReqLLM.StreamServer do
       provider_mod: provider_mod,
       model: model,
       pricing_context: Keyword.get(opts, :pricing_context),
+      assistant_usage_observer: Keyword.get(opts, :assistant_usage_observer),
       protocol_parser: Keyword.get(opts, :protocol_parser),
       provider_state: provider_state,
       fixture_path: Keyword.get(opts, :fixture_path),
@@ -1255,7 +1257,37 @@ defmodule ReqLLM.StreamServer do
     end)
   end
 
+  # Opt-in application accounting happens on receipt, before queue consumption or cancellation.
+  # Failures are fixed markers, never exceptions or raw callback payloads.
+  defp observe_assistant_usage(
+         %ReqLLM.StreamChunk{type: :meta, metadata: %{usage: usage}} = chunk,
+         observer
+       )
+       when is_function(observer, 1) do
+    case observer.(usage) do
+      :ok -> chunk
+      _ -> %{chunk | metadata: Map.put(chunk.metadata, :assistant_receipt_error, true)}
+    end
+  rescue
+    _ -> %{chunk | metadata: Map.put(chunk.metadata, :assistant_receipt_error, true)}
+  catch
+    _, _ -> %{chunk | metadata: Map.put(chunk.metadata, :assistant_receipt_error, true)}
+  end
+
+  defp observe_assistant_usage(chunk, _), do: chunk
+
   defp enqueue_chunks(chunks, state) do
+    chunks = Enum.map(chunks, &observe_assistant_usage(&1, state.assistant_usage_observer))
+
+    {chunks, state} =
+      case Enum.find(
+             chunks,
+             &match?(%ReqLLM.StreamChunk{metadata: %{assistant_receipt_error: true}}, &1)
+           ) do
+        nil -> {chunks, state}
+        failed -> {[failed], %{state | queue: :queue.new()}}
+      end
+
     {new_queue, updated_metadata, new_obj_acc, telemetry, message_acc, builtin_timing} =
       Enum.reduce(
         chunks,

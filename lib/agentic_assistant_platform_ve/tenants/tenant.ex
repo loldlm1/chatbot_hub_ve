@@ -18,6 +18,7 @@ defmodule AgenticAssistantPlatformVe.Tenants.Tenant do
     field :settings, :map, default: %{}
 
     has_many :origins, TenantOrigin
+    belongs_to :organization, AgenticAssistantPlatformVe.Organizations.Organization
 
     timestamps(type: :utc_datetime)
   end

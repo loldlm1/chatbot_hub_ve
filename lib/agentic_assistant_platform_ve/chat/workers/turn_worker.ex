@@ -1,30 +1,49 @@
 defmodule AgenticAssistantPlatformVe.Chat.Workers.TurnWorker do
+  @moduledoc "Executes one queued generation; interrupted sends are never replayed automatically."
   use Oban.Worker, queue: :chat, max_attempts: 1
-
-  alias AgenticAssistantPlatformVe.Chat
-  alias AgenticAssistantPlatformVe.Tenants
+  alias AgenticAssistantPlatformVe.{Chat, Tenants}
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"tenant_id" => tenant_id, "chat_turn_id" => turn_id}}) do
-    tenant = Tenants.get_tenant!(tenant_id)
-    scope = Tenants.scope_for_tenant(tenant)
-
-    case Chat.get_turn(scope, turn_id) do
+  def perform(%Oban.Job{
+        args: %{
+          "tenant_id" => tenant_id,
+          "chat_turn_id" => turn_id,
+          "expected_generation" => generation,
+          "retry_count" => retry_count
+        }
+      }) do
+    case Tenants.get_tenant(tenant_id) do
       nil ->
-        {:cancel, "Chat turn not found"}
+        {:cancel, "not_found"}
 
-      turn ->
-        case Chat.run_widget_turn(scope, turn) do
-          {:ok, _turn} -> :ok
-          {:error, _reason} -> :ok
+      tenant ->
+        scope = Tenants.scope_for_tenant(tenant)
+
+        case Chat.run_turn(scope, turn_id,
+               expected_generation: generation,
+               expected_retry_count: retry_count
+             ) do
+          {:error, :turn_pending} -> {:snooze, 1}
+          _ -> :ok
         end
     end
   end
 
-  def enqueue(tenant_id, turn_id) do
-    %{tenant_id: tenant_id, chat_turn_id: turn_id}
+  def perform(_), do: {:cancel, "invalid_job"}
+
+  def enqueue(tenant_id, turn_id, expected_generation, retry_count) do
+    %{
+      tenant_id: tenant_id,
+      chat_turn_id: turn_id,
+      expected_generation: expected_generation,
+      retry_count: retry_count
+    }
     |> new(
-      unique: [period: 300, keys: [:chat_turn_id], states: [:available, :scheduled, :executing]]
+      unique: [
+        period: 300,
+        keys: [:chat_turn_id, :expected_generation, :retry_count],
+        states: [:available, :scheduled, :executing]
+      ]
     )
     |> Oban.insert()
   end

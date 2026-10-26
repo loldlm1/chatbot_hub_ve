@@ -47,9 +47,10 @@ credential and performs no sync, embedding or provider request.
 
 The old `/admin`, `/widget/v1`, v1 widget/organization-widget endpoints, LiveView
 sockets and static browser serving are retired. The new chat contract is not
-exposed yet. Legacy runtime domains and historical schemas remain temporarily
-for retained offline fixtures; their coherent retirement belongs to the engine
-conversion. No fake replacement chat endpoint is provided.
+exposed yet. Chat domain operations now use one BeamWeaver engine, encrypted
+scoped provider connections and native same-conversation summarization. Old
+workflow, organization chat, AgentMemory and custom LLM routing are retired;
+historical migrations converge to the lean schema through terminal cleanup.
 
 ## Connect a storefront
 
@@ -62,8 +63,8 @@ Oban. Next receives a separate `integration:catalog:read` key; Rails callbacks u
 The Rails custom contract stays `/agentic-assistant-platform/v1`, version
 `2026-05-07`, alongside Spree 6 Store API v3. Search citations do not grant cart or
 variant authority. See the [contract](docs/ecommerce-integration-contract.md).
-Local deterministic embeddings and fake legacy providers are offline defaults;
-real model/provider acceptance is separate.
+Local hash document embeddings remain an offline default; there is no default fake
+inference provider. Real model/provider and semantic embedding acceptance is separate.
 
 ## Provider connections
 
@@ -86,7 +87,10 @@ API-key support accepts `--credential-env OPENAI_API_KEY` or
 fallback starts disabled. API-key live verification is deferred. Quota/reset
 capability is unavailable on the selected transport. See
 [onboarding and recovery](docs/operations.md#provider-connection-onboarding).
-These connections do not activate the future assistant engine by themselves.
+The assistant uses only ready enabled tenant connections. OpenAI API-key wire
+support is tested with isolated fixtures; live API-key proof remains deferred.
+Live inference and OpenRouter fallback acceptance remain separate from credential
+refresh. There is no fake provider default or implicit fallback activation.
 
 ## Verification
 
@@ -106,7 +110,7 @@ for safe resource selection, private onboarding and disconnected frontend inputs
 - [Agent guide](AGENTS.md).
 - [Architecture](docs/architecture.md).
 - [Commerce and security](docs/ecommerce-integration-contract.md).
-- [Workflow/runtime boundary](docs/workflows.md).
+- [Assistant execution/context](docs/workflows.md).
 - [Operations and recovery](docs/operations.md).
 
 These six narratives retain the current project context. Historical schemas,

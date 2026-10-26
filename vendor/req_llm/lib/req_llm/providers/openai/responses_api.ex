@@ -3031,6 +3031,7 @@ defmodule ReqLLM.Providers.OpenAI.ResponsesAPI do
       |> Map.put(:cached_tokens, cached_tokens)
       |> Map.put(:reasoning_tokens, reasoning_tokens)
       |> Map.put(:usage_reported, reported)
+      |> Map.put(:reported_usage, ReqLLM.Usage.Normalize.reported_usage(usage_data, :responses))
       |> maybe_put_cache_creation_tokens(cache_creation_tokens)
       |> maybe_mark_invalid_usage_details(usage_data)
 

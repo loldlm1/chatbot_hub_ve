@@ -10,6 +10,9 @@ import Config
 # Provider credentials are resolved explicitly for each tenant connection.
 config :req_llm, load_dotenv: false, redact_context: true
 
+# Native graph/model/tool capture is disabled before the library's trace store.
+config :beam_weaver, :tracing, enabled: false, exporter: BeamWeaver.Tracing.Exporters.Noop
+
 config :agentic_assistant_platform_ve,
   ecto_repos: [AgenticAssistantPlatformVe.Repo],
   generators: [timestamp_type: :utc_datetime]
@@ -24,14 +27,10 @@ config :agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo,
 config :agentic_assistant_platform_ve, Oban,
   repo: AgenticAssistantPlatformVe.Repo,
   queues: [
-    default: 10,
-    agent_memory: [limit: 2, paused: true],
     chat: [limit: 10, paused: true],
     catalog: 5,
     embeddings: 2,
     provider_refresh: 2,
-    llm_validation: [limit: 2, paused: true],
-    summaries: [limit: 2, paused: true],
     usage: 5
   ],
   plugins: [
@@ -47,116 +46,14 @@ config :agentic_assistant_platform_ve, Oban,
      ]}
   ]
 
-config :agentic_assistant_platform_ve, :llm,
-  default_provider: :fake,
-  default_model: "fake:test",
-  providers: [
-    fake: AgenticAssistantPlatformVe.LLM.Providers.Fake,
-    openrouter: AgenticAssistantPlatformVe.LLM.Providers.OpenRouter
-  ],
-  max_input_characters: 20_480,
-  max_output_tokens: 2_000,
-  max_attempts: 2,
-  prompt_budget: [
-    target_input_tokens: 5_120,
-    normal_input_cap_tokens: 8_192,
-    soft_overflow_tokens: 10_240,
-    hard_input_cap_tokens: 12_288,
-    session_compaction_min_tokens: 12_000,
-    session_compaction_max_tokens: 16_000,
-    summary_target_tokens: 2_000,
-    summary_max_tokens: 5_000,
-    summary_preserve_latest_messages: 6
-  ],
-  budget: [
-    max_cost_per_message_micros: 10_000,
-    max_daily_cost_per_tenant_micros: 350_000
-  ],
-  live_qa: [
-    enabled: false,
-    max_daily_openrouter_attempts: 3
-  ],
-  concurrency: [
-    global_limit: 50,
-    per_tenant_limit: 5
-  ],
+config :agentic_assistant_platform_ve, :providers,
+  concurrency: [global_limit: 50, per_tenant_limit: 5],
   provider_pacing: [
     enabled: true,
     default_min_gap_ms: 0,
-    cooldown: [
-      fallback_ms: 30_000,
-      max_ms: 120_000
-    ],
-    providers: [
-      openrouter: [min_gap_ms: 1_100]
-    ]
-  ],
-  openrouter: [
-    base_url: "https://openrouter.ai/api/v1",
-    api_key: nil,
-    models: [
-      "openai/gpt-oss-120b",
-      "openai/gpt-oss-20b",
-      "google/gemma-4-26b-a4b-it"
-    ],
-    optional_models: ["google/gemma-4-31b-it"],
-    timeout: 15_000,
-    stream_timeout: 45_000,
-    max_completion_tokens: 4_096,
-    reasoning: %{effort: "low", exclude: true},
-    provider: %{
-      allow_fallbacks: true,
-      require_parameters: true,
-      data_collection: "deny",
-      profile: "weighted"
-    },
-    provider_profiles: %{},
-    provider_strategies: %{},
-    provider_ignores: %{
-      "openai/gpt-oss-120b" => []
-    }
+    cooldown: [fallback_ms: 30_000, max_ms: 120_000],
+    providers: [openrouter: [min_gap_ms: 1_100]]
   ]
-
-config :agentic_assistant_platform_ve, :agent_memory,
-  derivation: [
-    enabled: true,
-    provider: :fake,
-    model: "fake:test",
-    max_events: 24,
-    max_input_tokens: 1_800,
-    max_output_tokens: 900,
-    retention_days: 30
-  ],
-  validation: [
-    enabled: true,
-    provider: :fake,
-    model: "fake:test",
-    max_output_tokens: 900,
-    retention_days: 30
-  ],
-  summary: [
-    enabled: true,
-    async_min_events: 2,
-    max_events: 80
-  ],
-  dream: [
-    enabled: true,
-    delay_seconds: 60,
-    max_observations: 120
-  ]
-
-config :agentic_assistant_platform_ve, :openrouter_model_validation,
-  tenant_public_id: nil,
-  max_live_attempts: 5,
-  workflow_prompt: "Busco un producto disponible para validar el flujo completo."
-
-config :agentic_assistant_platform_ve, :agentic_workflow_runtime_adoption,
-  enabled: false,
-  mode: "canary",
-  strategy: "allowlist",
-  environment: "staging",
-  rollout_scope: "assignment_live",
-  min_live_eval_required: true
 
 config :agentic_assistant_platform_ve, :rag,
   top_k: 5,
@@ -196,20 +93,11 @@ config :agentic_assistant_platform_ve, :rag,
     defn_options: [compiler: EXLA]
   ]
 
-config :agentic_assistant_platform_ve, :chat,
-  recent_message_retention_days: 7,
-  max_user_message_characters: 1_500,
-  max_assistant_message_characters: 2_000,
-  widget_turn_deadline_ms: 110_000
-
 config :agentic_assistant_platform_ve, :retention,
   chat_message_retention_days: 7,
   stale_session_retention_days: 7,
   usage_event_retention_days: 90,
   retrieval_trace_retention_days: 30,
-  structured_output_audit_retention_days: 7,
-  provider_path_event_retention_days: 7,
-  attempt_io_audit_retention_days: 7,
   integration_event_retention_days: 90
 
 config :agentic_assistant_platform_ve, :rate_limit,

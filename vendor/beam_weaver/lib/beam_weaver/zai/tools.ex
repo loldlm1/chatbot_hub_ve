@@ -1,0 +1,70 @@
+defmodule BeamWeaver.ZAI.Tools do
+  @moduledoc """
+  Tool declaration helpers for Z.ai Chat Completions.
+  """
+
+  alias BeamWeaver.OpenAI.ChatCompletions
+  alias BeamWeaver.OpenAI.ToolCalling
+  alias BeamWeaver.Core.Error
+
+  @function_name ~r/^[a-zA-Z0-9_-]{1,64}$/
+  @max_tools 128
+
+  @doc "Builds an OpenAI-compatible function tool declaration."
+  @spec function(term(), keyword()) :: map()
+  def function(tool, opts \\ []), do: ToolCalling.function(tool, opts)
+
+  @doc "Converts tools to Z.ai Chat Completions declarations."
+  @spec to_chat_tools([term()]) :: [map()]
+  def to_chat_tools(tools) when is_list(tools), do: Enum.map(tools, &to_chat_tool/1)
+
+  @doc "Converts one tool to a Z.ai Chat Completions declaration."
+  @spec to_chat_tool(term()) :: map()
+  def to_chat_tool(tool) when is_map(tool) and not is_struct(tool) do
+    tool = BeamWeaver.MapShape.stringify_keys(tool)
+
+    if is_binary(tool["type"]) and tool["type"] != "function",
+      do: tool,
+      else: ChatCompletions.Messages.tool_to_openai(tool)
+  end
+
+  def to_chat_tool(tool), do: ChatCompletions.Messages.tool_to_openai(tool)
+
+  @doc false
+  @spec validate_chat_tools([map()]) :: :ok | {:error, Error.t()}
+  def validate_chat_tools(tools) when is_list(tools) do
+    if length(tools) > @max_tools,
+      do:
+        error(:invalid_request, "Z.ai supports at most 128 tools",
+          feature: :tools,
+          count: length(tools),
+          max: @max_tools
+        ),
+      else: Enum.find_value(tools, :ok, fn tool -> with :ok <- validate_tool(tool), do: nil end)
+  end
+
+  defp error(type, message, details),
+    do: {:error, Error.new(type, message, Enum.into(details, %{provider: :zai}))}
+
+  defp validate_tool(%{"type" => "function"} = tool), do: validate_function_tool(tool)
+
+  defp validate_tool(%{"type" => type}) when is_binary(type) and byte_size(type) > 0, do: :ok
+
+  defp validate_tool(tool), do: error(:invalid_request, "Z.ai tool declaration is invalid", tool: inspect(tool))
+
+  defp validate_function_tool(tool) do
+    function = tool["function"] || %{}
+    name = function["name"]
+
+    cond do
+      not is_binary(name) or not Regex.match?(@function_name, name) ->
+        error(:invalid_request, "Z.ai function tool name is invalid", name: name, pattern: Regex.source(@function_name))
+
+      is_map(function["parameters"]) ->
+        :ok
+
+      true ->
+        error(:invalid_request, "Z.ai function tools require an input schema", name: name)
+    end
+  end
+end

@@ -1,19 +1,18 @@
 defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-  alias AgenticAssistantPlatformVe.Ecommerce
+  alias AgenticAssistantPlatformVe.{Catalog, Ecommerce, Repo, Tenants}
   alias AgenticAssistantPlatformVe.Ecommerce.ConnectionSetting
-  alias AgenticAssistantPlatformVe.RAG.Context
+  alias AgenticAssistantPlatformVe.RAG.{Context, Query}
   alias AgenticAssistantPlatformVe.RAG.ProductResult
-  alias AgenticAssistantPlatformVe.Repo
   alias AgenticAssistantPlatformVe.Tenants.Scope
-  alias AgenticAssistantPlatformVe.Tenants.Tenant
 
   def enrich(%Scope{} = scope, %Context{} = context, %ConnectionSetting{} = setting, opts)
       when is_list(opts) do
-    case Ecommerce.resolve_connection_token(scope, setting) do
-      {:ok, token} -> enrich(scope, context, setting, token, opts)
-      {:error, :not_found} -> {:error, :not_found}
-      {:error, _reason} -> {:ok, %{context | live_facts_status: "skipped"}}
+    with {:ok, context, setting} <- authorize(scope, context, setting) do
+      case Ecommerce.resolve_connection_token(scope, setting) do
+        {:ok, token} -> enrich(scope, context, setting, token, opts)
+        {:error, :not_found} -> {:error, :not_found}
+        {:error, _reason} -> {:ok, %{context | live_facts_status: "skipped"}}
+      end
     end
   end
 
@@ -29,36 +28,16 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
         token,
         opts
       ) do
-    cond do
-      context.results == [] ->
-        {:ok, %{context | live_facts_status: "skipped"}}
-
-      not is_binary(token) or token == "" ->
-        {:ok, %{context | live_facts_status: "skipped"}}
-
-      true ->
-        do_enrich(scope, context, setting, token, opts)
+    with {:ok, context, setting} <- authorize(scope, context, setting) do
+      cond do
+        context.results == [] -> {:ok, %{context | live_facts_status: "skipped"}}
+        not is_binary(token) or token == "" -> {:ok, %{context | live_facts_status: "skipped"}}
+        true -> do_enrich(scope, context, setting, token, opts)
+      end
     end
   end
 
   def enrich(%Scope{}, %Context{} = context, _setting, _token, _opts),
-    do: {:ok, %{context | live_facts_status: "unavailable"}}
-
-  def enrich(%RuntimeScope{scope_type: "organization"} = scope, %Context{} = context, opts)
-      when is_list(opts) do
-    cond do
-      context.results == [] ->
-        {:ok, %{context | live_facts_status: "skipped"}}
-
-      scope.allowed_tenant_ids == [] ->
-        {:ok, %{context | live_facts_status: "unavailable"}}
-
-      true ->
-        do_enrich_organization(scope, context, opts)
-    end
-  end
-
-  def enrich(%RuntimeScope{}, %Context{} = context, _opts),
     do: {:ok, %{context | live_facts_status: "unavailable"}}
 
   defp do_enrich(
@@ -70,7 +49,8 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
        ) do
     live_facts_limit = live_facts_limit(opts)
 
-    with {:ok, connection} <- Ecommerce.build_connection(scope, setting, token, opts),
+    with {:ok, context, setting} <- authorize(scope, context, setting),
+         {:ok, connection} <- Ecommerce.build_connection(scope, setting, token, opts),
          products = product_identifiers(context.results, live_facts_limit),
          {:ok, live_facts} <- Ecommerce.live_facts(connection, products, opts) do
       live_facts_by_external_id = Map.new(live_facts, &{&1.external_id, &1})
@@ -86,120 +66,55 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
       status = if length(live_facts) == length(products), do: "succeeded", else: "partial"
       {:ok, Context.with_live_facts(context, results, status)}
     else
-      {:error, :not_found} ->
-        {:error, :not_found}
+      {:error, reason} when reason in [:not_found, :forbidden, :tenant_inactive] ->
+        {:error, reason}
 
       {:error, _reason} ->
         {:ok, %{context | live_facts_status: "failed"}}
     end
   end
 
-  defp do_enrich_organization(%RuntimeScope{} = scope, %Context{} = context, opts) do
-    live_facts_limit = live_facts_limit(opts)
-
-    entries =
-      context.results
-      |> preload_result_sources()
-      |> Enum.take(live_facts_limit)
-      |> Enum.with_index()
-      |> Enum.filter(fn {%ProductResult{} = result, _index} ->
-        result.product.tenant_id in scope.allowed_tenant_ids
-      end)
-
-    groups =
-      Enum.group_by(entries, fn {%ProductResult{} = result, _index} ->
-        {result.product.tenant_id, result.product.ecommerce_connection_setting_id}
-      end)
-
-    {facts_by_index, stats} =
-      Enum.reduce(
-        groups,
-        {%{}, %{attempted: 0, succeeded: 0, failed: 0, missing: 0, partial: 0}},
-        fn {_group_key, group_entries}, {facts_acc, stats_acc} ->
-          case fetch_group_live_facts(group_entries, opts) do
-            {:ok, group_facts, requested_count} ->
-              facts_acc = Map.merge(facts_acc, group_facts)
-
-              stats_acc =
-                stats_acc
-                |> Map.update!(:attempted, &(&1 + requested_count))
-                |> Map.update!(:succeeded, &(&1 + map_size(group_facts)))
-                |> maybe_count_partial(map_size(group_facts), requested_count)
-
-              {facts_acc, stats_acc}
-
-            {:error, :missing_connection} ->
-              {facts_acc, Map.update!(stats_acc, :missing, &(&1 + length(group_entries)))}
-
-            {:error, _reason} ->
-              {facts_acc, Map.update!(stats_acc, :failed, &(&1 + length(group_entries)))}
-          end
-        end
-      )
-
-    results =
-      context.results
-      |> preload_result_sources()
-      |> Enum.with_index()
-      |> Enum.map(fn {%ProductResult{} = result, index} ->
-        ProductResult.with_live_fact(result, Map.get(facts_by_index, index))
-      end)
-
-    {:ok, Context.with_live_facts(context, results, organization_status(stats))}
-  end
-
-  defp fetch_group_live_facts(group_entries, opts) do
-    case List.first(group_entries) do
-      {%ProductResult{
-         product: %{
-           tenant: %Tenant{} = tenant,
-           ecommerce_connection_setting: %ConnectionSetting{} = setting
-         }
-       }, _index} ->
-        tenant_scope = Scope.from_tenant(tenant)
-
-        with {:ok, token} <- Ecommerce.resolve_connection_token(tenant_scope, setting),
-             {:ok, connection} <- Ecommerce.build_connection(tenant_scope, setting, token, opts),
-             products = group_product_identifiers(group_entries),
-             {:ok, live_facts} <- Ecommerce.live_facts(connection, products, opts) do
-          facts_by_external_id = Map.new(live_facts, &{&1.external_id, &1})
-
-          facts_by_index =
-            group_entries
-            |> Enum.reduce(%{}, fn {%ProductResult{} = result, index}, acc ->
-              case Map.get(facts_by_external_id, result.product.external_id) do
-                nil -> acc
-                live_fact -> Map.put(acc, index, live_fact)
-              end
-            end)
-
-          {:ok, facts_by_index, length(products)}
-        else
-          {:error, reason} -> {:error, reason}
-        end
-
-      _other ->
-        {:error, :missing_connection}
+  defp authorize(scope, context, setting) do
+    with {:ok, _} <- Tenants.ensure_active_scope(scope),
+         {:ok, query} <- Query.authorize(context.query),
+         true <-
+           query.tenant_scope.tenant_id == scope.tenant_id and
+             query.tenant_scope.tenant_public_id == scope.tenant_public_id,
+         %ConnectionSetting{} = current_setting <-
+           Ecommerce.get_active_connection_setting(scope, setting.id),
+         {:ok, results} <- owned_results(scope, context.results, current_setting) do
+      {:ok,
+       Context.with_live_facts(%{context | query: query}, results, context.live_facts_status),
+       current_setting}
+    else
+      false -> {:error, :forbidden}
+      {:error, reason} when reason in [:tenant_inactive, :not_found] -> {:error, reason}
+      _ -> {:error, :forbidden}
     end
   end
 
-  defp preload_result_sources(results) do
-    products =
-      results
-      |> Enum.map(& &1.product)
-      |> Repo.preload([:tenant, :ecommerce_connection_setting])
-      |> Map.new(&{&1.id, &1})
+  defp owned_results(scope, results, setting) when is_list(results) and length(results) <= 5 do
+    Enum.reduce_while(results, {:ok, []}, fn result, {:ok, acc} ->
+      product = Catalog.get_product(scope, result.product.id)
 
-    Enum.map(results, fn %ProductResult{} = result ->
-      %{result | product: Map.get(products, result.product.id, result.product)}
+      if result.product.tenant_id == scope.tenant_id and
+           match?(%{catalog_status: "active", source_status: "active"}, product) and
+           product.ecommerce_connection_setting_id == setting.id do
+        product =
+          product |> Repo.preload(:tenant) |> Map.put(:ecommerce_connection_setting, setting)
+
+        {:cont, {:ok, [%{result | product: product} | acc]}}
+      else
+        {:halt, {:error, :forbidden}}
+      end
     end)
+    |> case do
+      {:ok, results} -> {:ok, Enum.reverse(results)}
+      error -> error
+    end
   end
 
-  defp group_product_identifiers(group_entries) do
-    Enum.map(group_entries, fn {%ProductResult{} = result, _index} ->
-      product_identifier(result)
-    end)
-  end
+  defp owned_results(_, _, _), do: {:error, :forbidden}
 
   defp product_identifiers(results, limit) do
     results
@@ -215,25 +130,6 @@ defmodule AgenticAssistantPlatformVe.RAG.LiveFacts do
     |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
     |> Map.new()
   end
-
-  defp maybe_count_partial(stats, received_count, requested_count)
-       when received_count < requested_count,
-       do: Map.update!(stats, :partial, &(&1 + 1))
-
-  defp maybe_count_partial(stats, _received_count, _requested_count), do: stats
-
-  defp organization_status(%{attempted: 0, failed: 0, missing: missing}) when missing > 0,
-    do: "unavailable"
-
-  defp organization_status(%{attempted: 0}), do: "skipped"
-
-  defp organization_status(%{succeeded: 0, failed: failed}) when failed > 0, do: "failed"
-
-  defp organization_status(%{failed: failed, missing: missing, partial: partial})
-       when failed > 0 or missing > 0 or partial > 0,
-       do: "partial"
-
-  defp organization_status(_stats), do: "succeeded"
 
   defp live_facts_limit(opts) do
     opts

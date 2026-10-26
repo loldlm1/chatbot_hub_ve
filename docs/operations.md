@@ -16,10 +16,9 @@ mix quality.agent
 `mix precommit`: format, warnings-as-errors compile, `deps.unlock --unused`, xref,
 module-size gate and tests. It may change `mix.lock`; review exact lock deltas.
 `mix quality.agent`: dependency audit, Sobelow, Credo, size, Dialyzer and Doctor in
-fail mode. Do not reduce thresholds or waive failures. Exact Dialyzer annotations
-in `.dialyzer_ignore.exs` cover seven source-located Elixir1.19/OTP28 Ecto/MapSet opacity findings;
-`list_unused_filters: true` rejects stale filters. Reassess them on toolchain/code
-changes rather than broadening suppression.
+fail mode. Do not reduce thresholds or waive failures. The seven historical
+Dialyzer filters were removed with their obsolete source owners; `.dialyzer_ignore.exs` is empty. `list_unused_filters: true` still rejects
+stale filters. Do not introduce broad warning suppression.
 
 Native and Docker builder versions are Elixir 1.19.6/OTP 28.5.0.8. The builder
 and runner retain Debian bookworm (`bookworm-20261020-slim`). The matching image
@@ -38,12 +37,12 @@ Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention
 ## Provider transport boundary
 
 `Providers.Model` implements BeamWeaver 1.0.0's native ChatModel contract through
-ReqLLM 1.29.0. This seam is not yet adopted by the active assistant runtime.
+ReqLLM 1.29.0. The singular native assistant now adopts this seam.
 Models contain tenant/connection references; a trusted per-call resolver supplies
 credentials after ownership checks. ReqLLM dotenv loading is disabled. Invocation
 and streaming explicitly disable library retries and use a finite total timeout.
-Application admission, fallback, durable accounting and the tool loop belong above
-this transport and must be verified before adoption.
+The application guard supplies shared admission, deadlines, cancellation, fallback
+and durable accounting above this transport; BeamWeaver owns the tool loop.
 
 OpenAI API-key calls explicitly select the Chat Completions wire protocol; Codex
 OAuth uses Responses. `vendor/req_llm` is an explicitly approved local runtime
@@ -63,13 +62,13 @@ asynchronous gap. A barrier fixture advances the generation during that gap and
 verifies zero HTTP requests. No automatic retry is enabled by this adaptation.
 
 `vendor/finch` pins the 26-file runtime source projection of Finch 0.24.0. Its
-provenance file records upstream/package/local hashes and the single telemetry
-adaptation. Metadata is projected before emission: no request/response structures,
+provenance file records upstream/package/local hashes and two adaptations:
+closed telemetry projection and an opt-in response-header arrival observer. Metadata is projected before emission: no request/response structures,
 headers, bodies, accumulators, raw errors or stack traces. Native event names,
 numeric timing/status and span identity remain. HTTP/1 and HTTP/2 fixtures cover
 normal/streaming failure and exception propagation; Logger filtering also covers
-Req/Finch/Mint reports. These patches preserve wire payloads and do not enable a
-new inference path.
+Req/Finch/Mint reports. These patches preserve wire payloads. The header observer records bounded cooldown
+facts before a stalled/failing body can hide Retry-After.
 
 OAuth calls supply `auth_mode: :oauth`, an access token and account identity
 directly. This bypasses ReqLLM's file-managed OAuth refresh. Stock file refresh
@@ -82,9 +81,8 @@ decryption and real refresh have been verified. Never copy personal CLI auth int
 a second refresh authority or into disposable task artifacts.
 
 Raw provider-library diagnostics are replaced before Logger handlers receive
-them. Raw BeamWeaver tracing is rejected by the model facade; the future agent
-entrypoint must also reject tracing configuration and inherited context before
-its middleware can capture messages. A Noop exporter still activates raw capture.
+them. Raw BeamWeaver tracing is rejected by the model facade and disabled before native
+agent/model/tool capture, including inherited trace context. A Noop exporter still activates raw capture.
 OAuth's Codex adapter strips output-token limits: callers must bound stream size,
 deadlines and persistence, including summary calls, and measure live behavior.
 Provider quota/reset support is unavailable through this selected ReqLLM route.
@@ -211,12 +209,19 @@ scripts target removed surfaces and are disconnected, not current QA commands.
    Verify full page completion before missing-product deletion. Failed partial
    feeds cannot delete unseen products or affect another tenant/connection.
 
-The original seed module and legacy domain fixtures remain solely for retained
-offline tests until Sprint 4. They are excluded from setup/new QA bootstrap.
-`agent_memory`, legacy `chat`, `llm_validation` and `summaries` queues are paused;
-the AgentMemory pruning cron is removed. Catalog, embeddings, integrations,
-usage and relevant retention remain. New durable chat will explicitly own its
-queue when adopted. The original database/jobs are never imported or drained.
+Seeding is empty, including release seed operations. The old workflow/memory/model
+catalog imports, exclusive workers, queues, cron producers and global fixture
+imports are retired. Keep catalog, embeddings, provider refresh, usage and their
+five current retention/rollup cron entries. Converted Chat remains paused until
+its durable transport sprint is verified; no legacy jobs are imported or drained.
+The original pre-conversion QA database stays matched to the pre-sprint source.
+
+The terminal migration preserves historical migration bytes and drops 37 obsolete
+control-plane tables in explicit FK order without CASCADE. It refuses organization-
+owned/null-tenant retained rows rather than inventing tenant mappings. Verify every
+historical migration through terminal cleanup against a second absent owned target,
+then bootstrap and inspect tables/constraints and retained contracts. Source and DB
+rollback are a matched pair; the terminal cleanup deliberately has no down rebuild.
 
 ## Disconnected frontend inputs
 
@@ -278,28 +283,6 @@ assets/vendor/daisyui.js
 assets/vendor/heroicons.js
 assets/vendor/topbar.js
 ```
-
-## Retained legacy workflow operations
-
-These original tasks remain temporarily for offline fixtures until Sprint 4.
-Do not use them for new QA onboarding or execute them against the owned QA DB.
-Their task names retain historical Phase69 naming; default workflow commands
-scope to staging and refuse production. A local command does not authorize remote
-access or prove that staging infrastructure exists.
-
-```sh
-mix agentic_assistant_platform_ve.phase69.default_workflow --tenant-public-id <tenant-public-id> --verify-only
-mix agentic_assistant_platform_ve.phase69.default_ready --tenant-public-id <tenant-public-id>
-mix agentic_assistant_platform_ve.phase69.default_observe --tenant-public-id <tenant-public-id>
-```
-
-Read the task's `@moduledoc`/options and verify target DB, owner, assistant,
-environment, rollout, version/evidence hashes first. `default_workflow` without
-`--verify-only` can provision; `--activate`/`--disable` mutate state. Readiness
-`--seal` and observation `--audit` also mutate evidence. Do not execute these as
-read-only inspection. Kill/revoke/compatible-version reassignment is controlled
-recovery, preserving history; static fallback is retired. The full authority and
-readiness requirements are in [workflows](workflows.md).
 
 ## Debugging
 
@@ -380,17 +363,16 @@ recovery material.
 Restore only into absent owned local database/storage names. Verify targets,
 counts/schema/sequences, representative data/media hashes, owner isolation and
 decryption before use; never reset preserved data/workers or replay financial
-issuance. Rebuildable catalog is distinct from irreplaceable workflow/account/
+issuance. Rebuildable catalog is distinct from irreplaceable provider/account/
 audit state. Application image/Git rollback cannot reverse database migration.
-
-For workflow recovery verify target hashes, disable/revoke when needed and
-reassign only a compatible known-good immutable version. Preserve kill switch,
-evidence/version history and bounded unavailable behavior. Bootstrap is explicit,
-idempotent and nondestructive; it is not a reset or startup activation.
+Retired workflow artifacts do not provide a recovery execution path. Stop new
+intake and owned producers before a matched source/database restore; preserve
+accepted outcomes and never replay potentially billed turns automatically.
+Bootstrap is explicit and nondestructive, with no startup activation.
 
 No staging or production VPS is currently defined. Future deployment needs its
 own infrastructure/domain/TLS, environment-specific secrets, matched backups,
 release/DB rollback, scoped smoke/observation and authorization. Old phase host
 addresses, model experiments and staging receipts do not establish current
-readiness. Production/organization adoption and RAG/LLM/widget redesign remain
+readiness. A new frontend, retrieval redesign, commerce writes and production deployment remain
 separate future work.

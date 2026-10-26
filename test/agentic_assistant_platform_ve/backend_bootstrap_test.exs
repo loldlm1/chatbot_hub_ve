@@ -26,7 +26,7 @@ defmodule AgenticAssistantPlatformVe.BackendBootstrapTest do
   end
 
   test "bootstrap uses retained contexts, digest keys and a private one-time handoff", ctx do
-    before = retired_counts()
+    before = execution_counts()
 
     log =
       capture_log(fn ->
@@ -78,7 +78,7 @@ defmodule AgenticAssistantPlatformVe.BackendBootstrapTest do
       refute log =~ token
     end
 
-    assert retired_counts() == before
+    assert execution_counts() == before
   end
 
   test "existing handoff and duplicate QA identities never rotate keys or create tenants", ctx do
@@ -118,7 +118,7 @@ defmodule AgenticAssistantPlatformVe.BackendBootstrapTest do
   end
 
   test "optional synthetic product is lexical, scoped, job-free and preserves zero facts", ctx do
-    before = retired_counts()
+    before = execution_counts()
 
     assert {:ok, result} =
              BackendBootstrap.run(Map.put(ctx.attrs, :sample_product, true), ctx.handoff)
@@ -139,7 +139,7 @@ defmodule AgenticAssistantPlatformVe.BackendBootstrapTest do
              )
 
     assert empty.citations == []
-    assert retired_counts() == before
+    assert execution_counts() == before
   end
 
   test "an ancestor symlink cannot redirect a private handoff into the checkout", ctx do
@@ -208,12 +208,12 @@ defmodule AgenticAssistantPlatformVe.BackendBootstrapTest do
     end
   end
 
-  defp retired_counts do
+  defp execution_counts do
     for table <- [
-          "agentic_assistants",
-          "agentic_workflows",
-          "organization_tenants",
-          "open_router_models",
+          "assistant_runs",
+          "assistant_run_requests",
+          "tenant_provider_connections",
+          "chat_turns",
           "oban_jobs"
         ],
         into: %{} do

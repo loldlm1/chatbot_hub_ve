@@ -1,248 +1,141 @@
 defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
+  @moduledoc "Tenant-only conversation storage; mutations lock tenant then session."
   import Ecto.Query
-
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
+  alias AgenticAssistantPlatformVe.{Repo, Tenants}
   alias AgenticAssistantPlatformVe.Chat.Session
-  alias AgenticAssistantPlatformVe.Repo
-  alias AgenticAssistantPlatformVe.Tenants.Scope
+  alias AgenticAssistantPlatformVe.Tenants.{Scope, Tenant, TenantOrigin}
+  @private [log: false, telemetry_event: nil, timeout: 3_000]
 
-  @session_collision_attempts 3
-
-  def start_session(scope, attrs \\ %{})
-
-  def start_session(%Scope{} = scope, attrs) do
-    do_start_session(scope, attrs, @session_collision_attempts)
-  end
-
-  def start_session(%RuntimeScope{} = scope, attrs) do
-    do_start_session(scope, attrs, @session_collision_attempts)
-  end
-
-  def get(%Scope{} = scope, id) do
-    Repo.get_by(Session, id: id, tenant_id: scope.tenant_id)
-  end
-
-  def get(%RuntimeScope{} = scope, id) do
-    Session
-    |> where_runtime_scope(scope)
-    |> Repo.get(id)
-  end
-
-  def get_by_public_id(%Scope{} = scope, public_id) when is_binary(public_id) do
-    Repo.get_by(Session, public_id: public_id, tenant_id: scope.tenant_id)
-  end
-
-  def get_by_public_id(%Scope{}, _public_id), do: nil
-
-  def get_by_public_id(%RuntimeScope{} = scope, public_id) when is_binary(public_id) do
-    Session
-    |> where_runtime_scope(scope)
-    |> Repo.get_by(public_id: public_id)
-  end
-
-  def get_by_public_id(%RuntimeScope{}, _public_id), do: nil
-
-  def resume(scope, public_id, attrs \\ %{})
-
-  def resume(%Scope{} = scope, public_id, attrs) when is_binary(public_id) do
-    case get_by_public_id(scope, public_id) do
-      %Session{} = session -> touch(session, attrs)
-      nil -> {:error, :not_found}
-    end
-  end
-
-  def resume(%RuntimeScope{} = scope, public_id, attrs) when is_binary(public_id) do
-    case get_by_public_id(scope, public_id) do
-      %Session{} = session -> touch(session, attrs)
-      nil -> {:error, :not_found}
-    end
-  end
-
-  def resume_widget(%Scope{} = scope, public_id, origin)
-      when is_binary(public_id) and is_binary(origin) do
-    with {:ok, %Session{} = session} <- resume(scope, public_id),
-         :ok <- ensure_origin(session, origin) do
-      {:ok, session}
-    end
-  end
-
-  def resume_widget(%Scope{}, _public_id, _origin), do: {:error, :not_found}
-
-  def resume_widget(%RuntimeScope{} = scope, public_id, origin)
-      when is_binary(public_id) and is_binary(origin) do
-    with {:ok, %Session{} = session} <- resume(scope, public_id),
-         :ok <- ensure_origin(session, origin) do
-      {:ok, session}
-    end
-  end
-
-  def resume_widget(%RuntimeScope{}, _public_id, _origin), do: {:error, :not_found}
-
-  def close(%Scope{} = scope, public_id) do
-    case get_by_public_id(scope, public_id) do
-      %Session{} = session ->
-        session
-        |> Session.update_changeset(%{status: "closed"})
-        |> Repo.update()
-
-      nil ->
-        {:error, :not_found}
-    end
-  end
-
-  def close(%RuntimeScope{} = scope, public_id) do
-    case get_by_public_id(scope, public_id) do
-      %Session{} = session ->
-        session
-        |> Session.update_changeset(%{status: "closed"})
-        |> Repo.update()
-
-      nil ->
-        {:error, :not_found}
-    end
-  end
-
-  def touch(%Session{} = session, attrs \\ %{}) do
-    with {:ok, session} <- ensure_active(session) do
+  def start_session(%Scope{} = scope, attrs \\ %{}) do
+    with {:ok, _} <- Tenants.ensure_active_scope(scope),
+         {:ok, origin} <- allowed_origin(scope, Map.get(attrs, :origin)) do
       now = utc_now()
 
-      session
-      |> Session.touch_changeset(%{
+      %Session{}
+      |> Session.create_changeset(%{
+        tenant_id: scope.tenant_id,
+        origin: origin,
         last_seen_at: now,
-        metadata: safe_metadata(fetch_attr(attrs, :metadata, %{})),
-        expires_at: fetch_attr(attrs, :expires_at, expires_at(now))
+        expires_at: expires_at(now)
       })
-      |> Repo.update()
+      |> Repo.insert(@private)
     end
   end
 
-  def ensure_tenant(%Scope{} = scope, %Session{} = session) do
-    if session.tenant_id == scope.tenant_id, do: :ok, else: {:error, :not_found}
+  def get(%Scope{} = scope, id), do: fetch(scope, :id, id)
+  def get_by_public_id(%Scope{} = scope, id), do: fetch(scope, :public_id, id)
+
+  def resume(scope, public_id, _attrs \\ %{}) do
+    with_locked(scope, public_id, fn session ->
+      session |> Ecto.Changeset.change(last_seen_at: utc_now()) |> Repo.update!(@private)
+    end)
   end
 
-  def ensure_scope(%Scope{} = scope, %Session{} = session), do: ensure_tenant(scope, session)
-
-  def ensure_scope(%RuntimeScope{} = scope, %Session{} = session) do
-    if runtime_session?(scope, session), do: :ok, else: {:error, :not_found}
+  def resume_widget(scope, public_id, origin) do
+    with_locked(scope, public_id, fn session ->
+      require_origin!(scope, session, origin)
+      session
+    end)
   end
 
-  def ensure_origin(%Session{origin: session_origin}, request_origin) do
-    if session_origin == request_origin, do: :ok, else: {:error, :not_found}
+  def close(scope, public_id) do
+    with_locked(scope, public_id, fn session ->
+      session |> Ecto.Changeset.change(status: "closed") |> Repo.update!(@private)
+    end)
   end
 
-  def ensure_active(%Session{status: "active"} = session) do
-    if DateTime.compare(session.expires_at, utc_now()) == :gt do
-      {:ok, session}
-    else
-      {:error, :session_expired}
-    end
-  end
+  def with_locked(%Scope{} = scope, identity, fun) do
+    Repo.transaction(
+      fn ->
+        lock_tenant!(scope)
+        query = from s in Session, where: s.tenant_id == ^scope.tenant_id, lock: "FOR UPDATE"
 
-  def ensure_active(%Session{status: "closed"}), do: {:error, :session_closed}
-  def ensure_active(%Session{}), do: {:error, :session_expired}
+        query =
+          if is_integer(identity),
+            do: where(query, [s], s.id == ^identity),
+            else: where(query, [s], s.public_id == ^identity)
 
-  def expires_at(now), do: DateTime.add(now, recent_message_retention_days(), :day)
+        session = Repo.one(query, @private) || Repo.rollback(:not_found)
 
-  def retention_until(now), do: DateTime.add(now, recent_message_retention_days(), :day)
-
-  def utc_now, do: DateTime.utc_now(:second)
-
-  defp do_start_session(scope, attrs, attempts) when attempts > 0 do
-    now = utc_now()
-
-    attrs =
-      Map.merge(
-        %{
-          public_id: Session.generate_public_id(),
-          status: "active",
-          started_at: now,
-          last_seen_at: now,
-          metadata: safe_metadata(fetch_attr(attrs, :metadata, %{})),
-          expires_at: expires_at(now)
-        },
-        owner_attrs(scope)
-      )
-      |> Map.merge(Map.take(Map.new(attrs), [:origin, :anonymous_ref]))
-
-    %Session{}
-    |> Session.create_changeset(attrs)
-    |> Repo.insert()
-    |> case do
-      {:ok, session} ->
-        {:ok, session}
-
-      {:error, changeset} ->
-        if public_id_collision?(changeset) and attempts > 1 do
-          do_start_session(scope, attrs, attempts - 1)
-        else
-          {:error, changeset}
+        case ensure_active(session) do
+          {:ok, _} -> fun.(session)
+          {:error, reason} -> Repo.rollback(reason)
         end
-    end
-  end
-
-  defp do_start_session(_scope, _attrs, 0), do: {:error, :public_id_collision}
-
-  defp owner_attrs(%Scope{} = scope), do: %{scope_type: "tenant", tenant_id: scope.tenant_id}
-  defp owner_attrs(%RuntimeScope{} = scope), do: RuntimeScope.owner_attrs(scope)
-
-  defp where_runtime_scope(query, %RuntimeScope{scope_type: "tenant"} = scope) do
-    tenant_id = scope.tenant_id
-
-    where(query, [session], session.scope_type == "tenant" and session.tenant_id == ^tenant_id)
-  end
-
-  defp where_runtime_scope(query, %RuntimeScope{scope_type: "organization"} = scope) do
-    organization_id = scope.organization_id
-    assistant_id = scope.assistant_id
-
-    where(
-      query,
-      [session],
-      session.scope_type == "organization" and
-        session.organization_id == ^organization_id and
-        session.assistant_id == ^assistant_id
+      end,
+      @private
     )
   end
 
-  defp runtime_session?(%RuntimeScope{scope_type: "tenant"} = scope, %Session{} = session) do
-    session.scope_type == "tenant" and session.tenant_id == scope.tenant_id
+  def lock_tenant!(scope) do
+    # Recheck the full identity while holding a share lock through commit. A
+    # concurrent suspension cannot slip between acceptance and persistence.
+    with {:ok, _} <- Tenants.ensure_active_scope(scope),
+         %Tenant{status: "active"} <-
+           Repo.one(
+             from(t in Tenant,
+               where: t.id == ^scope.tenant_id and t.public_id == ^scope.tenant_public_id,
+               lock: "FOR SHARE"
+             ),
+             @private
+           ) do
+      :ok
+    else
+      {:error, reason} -> Repo.rollback(reason)
+      _ -> Repo.rollback(:tenant_inactive)
+    end
   end
 
-  defp runtime_session?(%RuntimeScope{scope_type: "organization"} = scope, %Session{} = session) do
-    session.scope_type == "organization" and session.organization_id == scope.organization_id and
-      session.assistant_id == scope.assistant_id
+  def require_origin!(scope, session, origin) do
+    case allowed_origin(scope, origin) do
+      {:ok, normalized} when normalized == session.origin -> :ok
+      _ -> Repo.rollback(:origin_not_allowed)
+    end
   end
 
-  defp safe_metadata(metadata) when is_map(metadata) do
-    metadata
-    |> Enum.map(fn {key, value} -> {to_string(key), value} end)
-    |> Map.new()
-    |> Map.take([
-      "locale",
-      "external_visitor_id",
-      "assistant_evaluation",
-      "evaluation_case_id",
-      "evaluation_kind",
-      "evaluation_runner",
-      "daily_attempt_limit",
-      "prompt_budget_mode"
-    ])
-    |> Enum.reject(fn {_key, value} -> is_nil(value) or value == "" end)
-    |> Map.new()
+  def ensure_tenant(scope, %Session{tenant_id: tenant}) do
+    with {:ok, _} <- Tenants.ensure_active_scope(scope) do
+      if tenant == scope.tenant_id, do: :ok, else: {:error, :not_found}
+    end
   end
 
-  defp safe_metadata(_metadata), do: %{}
+  def ensure_scope(scope, session), do: ensure_tenant(scope, session)
+  def ensure_origin(%Session{origin: origin}, origin), do: :ok
+  def ensure_origin(_, _), do: {:error, :origin_not_allowed}
 
-  defp fetch_attr(attrs, key, default) do
-    attrs = Map.new(attrs)
-    Map.get(attrs, key, Map.get(attrs, to_string(key), default))
+  def ensure_active(%Session{status: "active", expires_at: %DateTime{} = expiry} = session) do
+    if DateTime.compare(expiry, utc_now()) == :gt,
+      do: {:ok, session},
+      else: {:error, :session_expired}
   end
 
-  defp public_id_collision?(changeset), do: Keyword.has_key?(changeset.errors, :public_id)
+  def ensure_active(%Session{status: "closed"}), do: {:error, :session_closed}
+  def ensure_active(_), do: {:error, :session_expired}
 
-  defp recent_message_retention_days do
-    :agentic_assistant_platform_ve
-    |> Application.get_env(:chat, [])
-    |> Keyword.get(:recent_message_retention_days, 7)
+  def expires_at(now), do: DateTime.add(now, 7, :day)
+  def retention_until(now), do: expires_at(now)
+  def utc_now, do: DateTime.utc_now(:second)
+
+  defp fetch(scope, key, id) do
+    with {:ok, _} <- Tenants.ensure_active_scope(scope) do
+      Repo.one(
+        from(s in Session,
+          where:
+            s.tenant_id == ^scope.tenant_id and
+              field(s, ^key) == ^id
+        ),
+        @private
+      )
+    else
+      _ -> nil
+    end
+  end
+
+  defp allowed_origin(scope, origin) do
+    with {:ok, normalized} <- TenantOrigin.normalize_origin(origin),
+         true <- Tenants.origin_allowed?(scope, normalized) do
+      {:ok, normalized}
+    else
+      _ -> {:error, :origin_not_allowed}
+    end
   end
 end

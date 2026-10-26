@@ -1776,6 +1776,7 @@ defmodule ReqLLM.Provider.Defaults do
       )
 
     Map.merge(base, extra)
+    |> Map.put(:reported_usage, ReqLLM.Usage.Normalize.reported_usage(usage, :chat))
   end
 
   defp parse_openai_usage(_, _choices),
@@ -1785,7 +1786,8 @@ defmodule ReqLLM.Provider.Defaults do
       total_tokens: 0,
       cached_tokens: 0,
       reasoning_tokens: 0,
-      usage_reported: %{input: false, output: false}
+      usage_reported: %{input: false, output: false},
+      reported_usage: ReqLLM.Usage.Normalize.reported_usage(%{}, :chat)
     }
 
   defp openai_usage_counter(usage, key, default \\ 0) do

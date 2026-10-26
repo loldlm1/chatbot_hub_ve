@@ -1,0 +1,411 @@
+defmodule BeamWeaver.Stream.Mux do
+  @moduledoc """
+  Caller-owned live stream multiplexer.
+
+  Producers run in monitored tasks and push typed stream envelopes through a
+  lazy `Enumerable`. The mux owns a bounded queue, applies the configured
+  backpressure policy, and cancels unresolved producers when the consumer
+  halts.
+  """
+
+  alias BeamWeaver.Core.Error
+  alias BeamWeaver.Stream, as: BWStream
+  alias BeamWeaver.Stream.Envelope
+  alias BeamWeaver.Stream.Events
+  alias BeamWeaver.Stream.Policy
+  alias BeamWeaver.Stream.Sink
+  alias BeamWeaver.Tracing
+
+  defstruct producers: [],
+            policy: %Policy{},
+            metadata: %{},
+            namespace: [],
+            run_id: nil,
+            graph: nil
+
+  defmodule State do
+    @moduledoc false
+
+    defstruct mux: nil,
+              tasks: %{},
+              queue: :queue.new(),
+              queue_size: 0,
+              blocked: :queue.new(),
+              heartbeat_sent?: false,
+              timeout_deadline: :infinity,
+              done?: false
+  end
+
+  def new(opts \\ []) do
+    %__MODULE__{
+      producers: Keyword.get(opts, :producers, []),
+      policy: Policy.new(opts),
+      metadata: Keyword.get(opts, :metadata, %{}),
+      namespace: Keyword.get(opts, :namespace, []),
+      run_id: Keyword.get(opts, :run_id),
+      graph: Keyword.get(opts, :graph)
+    }
+  end
+
+  def from_producers(producers, opts \\ []),
+    do: opts |> Keyword.put(:producers, producers) |> new()
+
+  def stream(%__MODULE__{} = mux) do
+    Elixir.Stream.resource(
+      fn -> start_producers(mux) end,
+      &next/1,
+      &cleanup/1
+    )
+  end
+
+  def stream(producers, opts) when is_list(producers),
+    do: producers |> from_producers(opts) |> stream()
+
+  defp start_producers(%__MODULE__{} = mux) do
+    owner = self()
+    trace_context = Tracing.capture_context()
+
+    state =
+      mux.producers
+      |> Enum.with_index()
+      |> Enum.reduce(%State{mux: mux}, fn {producer, index}, state ->
+        spec = normalize_producer(producer, index)
+        token = make_ref()
+
+        sink = %Sink{
+          owner: owner,
+          token: token,
+          name: spec.name,
+          emit_timeout: mux.policy.emit_timeout,
+          metadata: mux.metadata,
+          namespace: mux.namespace
+        }
+
+        task =
+          Tracing.async(fn ->
+            guardian = guard_producer(owner, self())
+
+            try do
+              run_producer(spec, sink)
+            after
+              send(guardian, :stop)
+            end
+          end,
+            context: trace_context,
+            supervisor: mux.policy.producer_supervisor
+          )
+
+        task_info = %{task: task, name: spec.name, token: token, started_at: System.monotonic_time(:millisecond)}
+
+        queue_in(
+          %{state | tasks: Map.put(state.tasks, task.pid, task_info)},
+          debug_event(mux, spec.name, :producer_start)
+        )
+      end)
+
+    %{state | timeout_deadline: timeout_deadline(mux.policy.timeout)}
+  end
+
+  defp next(%{done?: true} = state), do: {:halt, state}
+
+  defp next(%{queue_size: size} = state) when size > 0 do
+    {event, state} = queue_out(state)
+    state = release_blocked(state)
+    {[event], state}
+  end
+
+  defp next(%{mux: mux} = state) do
+    if map_size(state.tasks) == 0 and :queue.is_empty(state.blocked) do
+      {:halt, %{state | done?: true}}
+    else
+      receive do
+        {:beam_weaver_mux_emit, token, ref, pid, name, item, emit_opts} ->
+          state =
+            if task_token?(state.tasks, token) do
+              enqueue_item(state, ref, pid, name, item, emit_opts)
+            else
+              send(pid, {:beam_weaver_mux_ack, ref, {:error, cancelled_error()}})
+              state
+            end
+
+          next(state)
+
+        {:beam_weaver_mux_done, pid, result} ->
+          {event, state} = finish_task(state, pid, result)
+          {[event], state}
+
+        {:DOWN, _ref, :process, pid, reason} ->
+          case Map.pop(state.tasks, pid) do
+            {nil, _tasks} -> {[], state}
+            {task_info, tasks} -> {[error_event(mux, task_info.name, normalize_exit(reason))], %{state | tasks: tasks}}
+          end
+      after
+        receive_timeout(state) ->
+          handle_timeout(state)
+      end
+    end
+  end
+
+  defp cleanup(%{tasks: tasks} = state) do
+    Enum.each(tasks, fn {_pid, %{task: task, token: token}} ->
+      send(task.pid, {:beam_weaver_mux_cancel, token})
+      Task.shutdown(task, state.mux.policy.cancel_timeout)
+    end)
+
+    BWStream.emit(:cancel, %{count: map_size(tasks)}, %{})
+    :ok
+  end
+
+  # A normal owner exit does not propagate across a Task link. Install the
+  # same independent owner/producer monitor used by live_resource before any
+  # producer work begins; linked graph/tool children then terminate with it.
+  defp guard_producer(consumer, producer) do
+    spawn(fn ->
+      consumer_ref = Process.monitor(consumer)
+      producer_ref = Process.monitor(producer)
+
+      receive do
+        {:DOWN, ^consumer_ref, :process, ^consumer, _reason} -> Process.exit(producer, :kill)
+        {:DOWN, ^producer_ref, :process, ^producer, _reason} -> :ok
+        :stop -> :ok
+      end
+    end)
+  end
+
+  defp enqueue_item(%{mux: mux} = state, ref, pid, name, item, emit_opts) do
+    item = normalize_item(mux, name, item, emit_opts)
+
+    if queue_room?(state, mux.policy) do
+      send(pid, {:beam_weaver_mux_ack, ref, :ok})
+      queue_in(state, item)
+    else
+      handle_overflow(state, ref, pid, name, item)
+    end
+  end
+
+  defp handle_overflow(%{mux: %{policy: %{overflow: :block}} = mux} = state, ref, pid, name, item) do
+    blocked = :queue.in({ref, pid, name, item}, state.blocked)
+    event = debug_event(mux, name, :backpressure_wait)
+
+    state
+    |> Map.put(:blocked, blocked)
+    |> maybe_append_debug(event, mux.policy)
+  end
+
+  defp handle_overflow(%{mux: mux, queue_size: size} = state, ref, pid, name, item)
+       when mux.policy.overflow == :drop_oldest and size > 0 do
+    max_buffer = mux.policy.max_buffer
+    send(pid, {:beam_weaver_mux_ack, ref, :ok})
+    event = debug_event(mux, name, :backpressure_drop, %{dropped: :oldest})
+
+    state
+    |> queue_drop_oldest()
+    |> queue_in(event)
+    |> queue_in(item)
+    |> queue_trim_to(max_buffer)
+  end
+
+  defp handle_overflow(%{mux: mux} = state, ref, pid, name, _item)
+       when mux.policy.overflow in [:drop_newest, :drop_oldest] do
+    send(pid, {:beam_weaver_mux_ack, ref, {:dropped, :newest}})
+    event = debug_event(mux, name, :backpressure_drop, %{dropped: :newest})
+    maybe_append_debug(state, event, mux.policy)
+  end
+
+  defp handle_overflow(%{mux: mux} = state, ref, pid, name, _item) do
+    error = Error.new(:stream_backpressure, "stream buffer is full")
+    send(pid, {:beam_weaver_mux_ack, ref, {:error, error}})
+    event = debug_event(mux, name, :backpressure_error)
+    maybe_append_debug(state, event, mux.policy)
+  end
+
+  defp release_blocked(%{blocked: blocked, mux: mux} = state) do
+    case queue_room?(state, mux.policy) && :queue.out(blocked) do
+      {{:value, {ref, pid, _name, item}}, blocked} ->
+        send(pid, {:beam_weaver_mux_ack, ref, :ok})
+        queue_in(%{state | blocked: blocked}, item)
+
+      _no_room_or_none_blocked ->
+        state
+    end
+  end
+
+  defp maybe_append_debug(%{queue_size: size} = state, event, %{max_buffer: max}) when max == 0 or size < max,
+    do: queue_in(state, event)
+
+  defp maybe_append_debug(state, _event, _policy), do: state
+
+  defp handle_timeout(%{mux: mux} = state) do
+    if heartbeat_interval(mux) != :infinity and not timeout_expired?(state) do
+      {[debug_event(mux, nil, :heartbeat, mux.policy.heartbeat.payload)], %{state | heartbeat_sent?: true}}
+    else
+      event = envelope(mux, %Events.Error{error: Error.new(:stream_timeout, "stream producer timed out")})
+      cleanup(state)
+      {[event], %{state | tasks: %{}, done?: true}}
+    end
+  end
+
+  # A producer task replies once it returns, right after its done message.
+  # Take that reply so it doesn't stay in the caller's mailbox.
+  defp await_task_reply(%Task{ref: ref}) do
+    receive do
+      {^ref, _reply} -> :ok
+    after
+      1_000 -> :ok
+    end
+
+    Process.demonitor(ref, [:flush])
+  end
+
+  defp finish_task(%{mux: mux} = state, pid, result) do
+    {task_info, tasks} = Map.pop(state.tasks, pid)
+
+    if task_info, do: await_task_reply(task_info.task)
+
+    event =
+      case result do
+        :ok -> debug_event(mux, task_info && task_info.name, :producer_stop)
+        {:error, error} -> error_event(mux, task_info && task_info.name, error)
+      end
+
+    state = %{state | tasks: tasks} |> release_blocked()
+
+    if heartbeat_due_on_finish?(mux, task_info, state) do
+      heartbeat = debug_event(mux, task_info.name, :heartbeat, mux.policy.heartbeat.payload)
+      {heartbeat, %{queue_in(state, event) | heartbeat_sent?: true}}
+    else
+      {event, state}
+    end
+  end
+
+  defp heartbeat_due_on_finish?(
+         %{policy: %{heartbeat: %{interval_ms: interval}}},
+         %{started_at: started_at},
+         %{heartbeat_sent?: false}
+       )
+       when is_integer(interval) and interval > 0 do
+    System.monotonic_time(:millisecond) - started_at >= interval
+  end
+
+  defp heartbeat_due_on_finish?(_mux, _task_info, _state), do: false
+
+  defp queue_room?(%{queue_size: size}, %{max_buffer: max}), do: size < max
+
+  defp queue_in(%{queue: queue, queue_size: size} = state, item),
+    do: %{state | queue: :queue.in(item, queue), queue_size: size + 1}
+
+  defp queue_out(%{queue: queue, queue_size: size} = state) do
+    {{:value, item}, queue} = :queue.out(queue)
+    {item, %{state | queue: queue, queue_size: size - 1}}
+  end
+
+  defp queue_drop_oldest(state), do: state |> queue_out() |> elem(1)
+
+  defp queue_trim_to(%{queue_size: size} = state, max_size) when size > max_size do
+    state
+    |> queue_drop_oldest()
+    |> queue_trim_to(max_size)
+  end
+
+  defp queue_trim_to(state, _max_size), do: state
+
+  defp run_producer(spec, %Sink{} = sink) do
+    result =
+      BWStream.run_producer(fn ->
+        case spec.mode do
+          :sink -> spec.fun.(sink)
+          :emit_fun -> spec.fun.(fn item -> Sink.emit(sink, item) end)
+        end
+      end)
+
+    send(sink.owner, {:beam_weaver_mux_done, self(), BWStream.producer_result(result)})
+  end
+
+  defp normalize_producer({:sink, name, fun}, _index) when is_function(fun, 1),
+    do: %{mode: :sink, name: name, fun: fun}
+
+  defp normalize_producer({:sink, fun}, index) when is_function(fun, 1),
+    do: %{mode: :sink, name: "producer_#{index}", fun: fun}
+
+  defp normalize_producer({name, fun}, _index) when is_function(fun, 1),
+    do: %{mode: :emit_fun, name: name, fun: fun}
+
+  defp normalize_producer(fun, index) when is_function(fun, 1),
+    do: %{mode: :emit_fun, name: "producer_#{index}", fun: fun}
+
+  defp debug_event(mux, name, type, extra \\ %{}) do
+    envelope(mux, %Events.Debug{payload: Map.merge(%{type: type}, extra)}, node: name)
+  end
+
+  defp error_event(mux, name, error) do
+    envelope(mux, %Events.Error{error: error}, node: name)
+  end
+
+  defp envelope(mux, event, opts \\ []) do
+    BWStream.envelope(event,
+      run_id: mux.run_id,
+      graph: mux.graph,
+      node: Keyword.get(opts, :node),
+      namespace: mux.namespace,
+      metadata: mux.metadata
+    )
+  end
+
+  defp normalize_item(mux, name, %Envelope{} = envelope, emit_opts) do
+    namespace = Map.get(emit_opts, :namespace, envelope.namespace)
+    metadata = Map.get(emit_opts, :metadata, %{})
+
+    %{
+      envelope
+      | run_id: envelope.run_id || mux.run_id,
+        graph: envelope.graph || mux.graph,
+        node: envelope.node || name,
+        timestamp: envelope.timestamp || System.system_time(:microsecond),
+        namespace: if(envelope.namespace in [nil, []], do: namespace || [], else: envelope.namespace),
+        metadata: Map.merge(metadata || %{}, envelope.metadata || %{})
+    }
+  end
+
+  defp normalize_item(mux, name, item, emit_opts) do
+    BWStream.envelope(item,
+      run_id: mux.run_id,
+      graph: mux.graph,
+      node: name,
+      namespace: Map.get(emit_opts, :namespace, mux.namespace),
+      metadata: Map.merge(mux.metadata || %{}, Map.get(emit_opts, :metadata, %{}) || %{})
+    )
+  end
+
+  defp normalize_exit(:normal), do: cancelled_error()
+
+  defp normalize_exit(reason),
+    do: Error.new(:stream_error, "stream producer exited", %{reason: inspect(reason)})
+
+  defp cancelled_error, do: Error.new(:stream_cancelled, "stream producer was cancelled")
+
+  defp receive_timeout(%{mux: mux, timeout_deadline: timeout_deadline}),
+    do: min(heartbeat_interval(mux), remaining_timeout(timeout_deadline))
+
+  defp heartbeat_interval(%__MODULE__{policy: %{heartbeat: %{interval_ms: interval}}})
+       when is_integer(interval) and interval > 0,
+       do: interval
+
+  defp heartbeat_interval(_mux), do: :infinity
+
+  defp timeout_deadline(:infinity), do: :infinity
+
+  defp timeout_deadline(timeout) when is_integer(timeout) and timeout >= 0,
+    do: System.monotonic_time(:millisecond) + timeout
+
+  defp remaining_timeout(:infinity), do: :infinity
+
+  defp remaining_timeout(deadline) when is_integer(deadline),
+    do: max(deadline - System.monotonic_time(:millisecond), 0)
+
+  defp timeout_expired?(%{timeout_deadline: :infinity}), do: false
+
+  defp timeout_expired?(%{timeout_deadline: deadline}) when is_integer(deadline),
+    do: deadline <= System.monotonic_time(:millisecond)
+
+  defp task_token?(tasks, token), do: Enum.any?(tasks, &match?({_pid, %{token: ^token}}, &1))
+end

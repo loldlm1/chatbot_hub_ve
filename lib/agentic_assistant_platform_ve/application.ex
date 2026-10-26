@@ -17,8 +17,11 @@ defmodule AgenticAssistantPlatformVe.Application do
         {Oban, Application.fetch_env!(:agentic_assistant_platform_ve, Oban)},
         {AgenticAssistantPlatformVe.RateLimit,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rate_limit)},
-        AgenticAssistantPlatformVe.LLM.ConcurrencyLimiter,
-        AgenticAssistantPlatformVe.LLM.ProviderPacer,
+        {Task.Supervisor,
+         name: AgenticAssistantPlatformVe.Assistant.CleanupSupervisor, max_children: 50},
+        {Registry, keys: :unique, name: AgenticAssistantPlatformVe.Chat.ActiveTurns},
+        AgenticAssistantPlatformVe.Providers.Admission,
+        AgenticAssistantPlatformVe.Providers.Cooldown,
         {AgenticAssistantPlatformVe.RAG.Cache,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rag)[:retrieval_cache] || []}
       ]

@@ -24,7 +24,7 @@ defmodule AgenticAssistantPlatformVe.Release do
   def seed do
     load_app()
 
-    Seeds.run!()
+    Seeds.run()
     |> Seeds.print_summary()
   end
 

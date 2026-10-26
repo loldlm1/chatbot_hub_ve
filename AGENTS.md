@@ -84,7 +84,8 @@
 
 - Enforce tenant ownership in contexts, queries, jobs, telemetry and UI, not only
   controllers. Derive server API scope from token digests, never caller tenant IDs.
-  Organization assistants retrieve only active authorized knowledge-scope tenants.
+  Organizations group tenants through a nullable tenant foreign key; they grant
+  no chat, retrieval, credential or provider inheritance.
 - Use contexts/domain modules for business rules and database constraints for
   ownership/uniqueness. Review authorized migrations for locks/data/rollback; preserve historical migrations. Use native `mix ecto.gen.migration` when authorized.
 - Never expose integration/admin/provider credentials, session tokens, prompts,
@@ -101,9 +102,10 @@
 - Preserve exact decimal/null money and explicit `false`/zero facts. Storefront
   search remains chunks/keyword, query embeddings off, at most five public cards.
   Citation IDs never grant native cart/variant authority.
-- Execute supported compiled workflow assignments or return bounded unavailable;
-  static fallback is retired. Artifacts/models/browser inputs cannot grant scope,
-  tool authority, memory writes, approvals or runtime adoption.
+- Execute only the singular native BeamWeaver assistant through the scoped provider
+  bridge and shared execution guard. Retired workflow artifacts cannot execute or
+  grant scope, tool authority, approvals or provider access. Same-conversation
+  summaries are untrusted context and expire with their conversation; no cross-session memory.
 - Legacy admin, v1 widget/organization-widget routes, LiveView sockets and browser
   asset serving are retired. Preserve frozen browser source/package/QA inputs for
   their owning frontend plan; see the operations inventory. New chat HTTP routes
@@ -139,5 +141,5 @@
 - [Architecture](docs/architecture.md): ownership, domain/data model, current state.
 - [Commerce and security](docs/ecommerce-integration-contract.md): APIs, credentials,
   search/widget contracts, admin safety and retention.
-- [Workflows](docs/workflows.md): compiler, authority, memory, evals and rollout.
+- [Assistant execution](docs/workflows.md): native loop, tools, context, accounting and rollback.
 - [Operations](docs/operations.md): checks, onboarding, debugging and recovery.

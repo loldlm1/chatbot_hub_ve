@@ -5,9 +5,6 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
   alias AgenticAssistantPlatformVe.Chat.Message
   alias AgenticAssistantPlatformVe.Chat.Redactor
   alias AgenticAssistantPlatformVe.Chat.Session
-  alias AgenticAssistantPlatformVe.Assistants
-  alias AgenticAssistantPlatformVe.Assistants.RuntimeScope
-  alias AgenticAssistantPlatformVe.Tenants
 
   describe "redactor" do
     test "redacts obvious sensitive message values deterministically" do
@@ -34,6 +31,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
   describe "sessions" do
     test "start_session/2 creates a tenant-scoped public session with safe metadata" do
       scope = scope_fixture()
+      origin_fixture(scope, origin: "https://store.example.com")
 
       assert {:ok, %Session{} = session} =
                Chat.start_session(scope, %{
@@ -49,9 +47,9 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       assert session.tenant_id == scope.tenant_id
       assert session.status == "active"
       assert session.origin == "https://store.example.com"
-      assert session.anonymous_ref == "anon_123"
+      assert session.anonymous_ref == nil
       assert String.starts_with?(session.public_id, Session.public_id_prefix())
-      assert session.metadata == %{"external_visitor_id" => "visitor_123", "locale" => "es-VE"}
+      assert session.metadata == %{}
     end
 
     test "resume_session/2 keeps active sessions resumable without creating duplicates" do
@@ -76,7 +74,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
 
       assert resumed.id == session.id
 
-      assert {:error, :not_found} =
+      assert {:error, :origin_not_allowed} =
                Chat.resume_widget_session(scope, session.public_id, "https://evil.example.com")
     end
 
@@ -122,7 +120,7 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       scope = scope_fixture()
       session = chat_session_fixture(scope, origin: "https://store.example.com")
 
-      assert {:ok, %{session: touched_session, message: %Message{} = first_message}} =
+      assert {:ok, %{message: %Message{} = first_message}} =
                Chat.append_user_message(
                  scope,
                  session,
@@ -130,7 +128,6 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
                  metadata: %{locale: "es-VE", user_agent: "not stored"}
                )
 
-      assert touched_session.id == session.id
       assert first_message.tenant_id == scope.tenant_id
       assert first_message.chat_session_id == session.id
       assert first_message.role == "user"
@@ -142,16 +139,16 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       refute first_message.content_redacted =~ "aapv_wgt_abc123XYZ"
       refute first_message.content_redacted =~ "secret123"
       assert first_message.content_hash == :crypto.hash(:sha256, first_message.content_redacted)
-      assert first_message.metadata == %{"locale" => "es-VE"}
+      assert first_message.metadata == %{}
 
       assert {:ok, %{message: second_message}} =
                Chat.append_user_message(scope, session.public_id, "Second message", %{
                  metadata: %{"external_visitor_id" => "visitor_123", "unsafe" => "not stored"}
                })
 
-      assert second_message.sequence == 2
-      assert second_message.metadata == %{"external_visitor_id" => "visitor_123"}
-      assert Enum.map(Chat.list_recent_messages(scope, session), & &1.sequence) == [1, 2]
+      assert second_message.sequence == 3
+      assert second_message.metadata == %{}
+      assert Enum.map(Chat.list_recent_messages(scope, session), & &1.sequence) == [1, 3]
     end
 
     test "append_user_message/4 rejects missing and oversized messages" do
@@ -162,40 +159,6 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
 
       assert {:error, :message_too_long} =
                Chat.append_user_message(scope, session, String.duplicate("a", 1_501))
-    end
-
-    test "append_assistant_message/4 normalizes display markdown and stores safe metadata only" do
-      scope = scope_fixture()
-      session = chat_session_fixture(scope)
-
-      assert {:ok, %{message: %Message{} = message}} =
-               Chat.append_assistant_message(
-                 scope,
-                 session,
-                 "**Hola** [P2] `codigo`",
-                 metadata: %{
-                   provider: "mock",
-                   model: "fake:test",
-                   input_tokens: 10,
-                   output_tokens: 4,
-                   estimated_cost_micros: 25,
-                   grounding: %{"citation_count" => 0},
-                   unsafe: "not stored"
-                 }
-               )
-
-      assert message.role == "assistant"
-      assert message.sequence == 1
-      assert message.content_redacted == "Hola codigo"
-
-      assert message.metadata == %{
-               "provider" => "mock",
-               "model" => "fake:test",
-               "input_tokens" => 10,
-               "output_tokens" => 4,
-               "estimated_cost_micros" => 25,
-               "grounding" => %{"citation_count" => 0}
-             }
     end
 
     test "message changeset validates role, retention, and sequence" do
@@ -212,67 +175,6 @@ defmodule AgenticAssistantPlatformVe.ChatTest do
       assert "is invalid" in errors_on(changeset).role
       assert "must be greater than 0" in errors_on(changeset).sequence
       assert "can't be blank" in errors_on(changeset).retention_until
-    end
-  end
-
-  describe "runtime scopes" do
-    test "organization runtime sessions and messages are isolated from tenants and other organizations" do
-      tenant = tenant_fixture()
-      organization = organization_fixture()
-      organization_tenant_fixture(organization, tenant)
-      {:ok, assistant} = Assistants.ensure_default_organization_assistant(organization)
-      knowledge_scope = Assistants.get_default_knowledge_scope(assistant)
-      {:ok, _scope_tenant} = Assistants.add_scope_tenant(knowledge_scope, tenant)
-      {:ok, runtime_scope} = RuntimeScope.from_organization_assistant(assistant)
-
-      other_organization = organization_fixture()
-
-      {:ok, other_assistant} =
-        Assistants.ensure_default_organization_assistant(other_organization)
-
-      {:ok, other_runtime_scope} = RuntimeScope.from_organization_assistant(other_assistant)
-      tenant_scope = Tenants.scope_for_tenant(tenant)
-
-      assert {:ok, %Session{} = session} =
-               Chat.start_session(runtime_scope, %{
-                 origin: "https://mall.example.com",
-                 metadata: %{locale: "es-VE", unsafe: "not stored"}
-               })
-
-      assert session.scope_type == "organization"
-      assert session.tenant_id == nil
-      assert session.organization_id == organization.id
-      assert session.assistant_id == assistant.id
-      assert session.metadata == %{"locale" => "es-VE"}
-
-      assert Chat.get_session_by_public_id(runtime_scope, session.public_id).id == session.id
-      assert Chat.get_session_by_public_id(tenant_scope, session.public_id) == nil
-      assert Chat.get_session_by_public_id(other_runtime_scope, session.public_id) == nil
-
-      assert {:ok, %{message: user_message}} =
-               Chat.append_user_message(runtime_scope, session, "Mi correo es ana@example.com")
-
-      assert user_message.scope_type == "organization"
-      assert user_message.tenant_id == nil
-      assert user_message.organization_id == organization.id
-      assert user_message.assistant_id == assistant.id
-      assert user_message.content_redacted =~ "[EMAIL]"
-
-      assert {:ok, %{message: assistant_message}} =
-               Chat.append_assistant_message(runtime_scope, session.public_id, "**Hola** [P1]")
-
-      assert assistant_message.content_redacted == "Hola"
-
-      assert Enum.map(Chat.list_recent_messages(runtime_scope, session), & &1.role) == [
-               "user",
-               "assistant"
-             ]
-
-      assert {:error, :not_found} =
-               Chat.append_user_message(other_runtime_scope, session.public_id, "Cross scope")
-
-      assert {:error, :not_found} = Chat.list_recent_messages(other_runtime_scope, session)
-      assert {:error, :not_found} = Chat.list_recent_messages(tenant_scope, session)
     end
   end
 end

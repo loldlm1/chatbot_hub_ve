@@ -1,180 +1,130 @@
-# Workflow authority and lifecycle
+# Assistant execution and conversation context
 
-## Current headless boundary
+## One execution path
 
-The old admin/widget HTTP surfaces are retired. New chat HTTP endpoints are not
-exposed yet, and no legacy/fake inference replacement is routed. The original
-workflow, Assistant, memory and LLM domains remain temporarily for retained
-offline fixtures/evaluation until their coherent Sprint 4 retirement. Their
-inference/memory queues are paused and the memory pruning cron is disconnected
-from the owned QA target. New bootstrap performs no workflow/model seed.
+Trusted tenant scope → durable Chat turn → singular `Assistant` → BeamWeaver →
+ReqLLM transport → one ready OpenAI connection → optional enabled OpenRouter fallback.
+Rails retains commerce truth; tools read derived tenant knowledge and current facts.
+No workflow builder, organization inference, AgentMemory, custom planner or alternate
+legacy response engine participates. The replacement chat HTTP surface remains
+unavailable until its durable transport and capability checks pass verification.
 
-The following sections document that retained legacy source contract, not a new
-runtime adoption or the target engine. Protected schema/example/diagram bytes
-remain compiler fixtures for now; they do not authorize execution in the new
-assistant. Native same-conversation summary and durable chat acceptance will be
-documented with their implemented engine/transport sprints.
+`Chat.submit_turn` validates the active tenant, allowed exact origin and conversation,
+then reserves a user/reply sequence pair and inserts user message, turn and Oban job
+in one transaction. Repeated client IDs return the accepted turn. A conversation
+runs one turn at a time; other conversations can proceed under admission limits.
+`Chat.submit_owner_turn` reloads active owner authority before using the same service.
+No management HTTP endpoint or separate privileged inference engine is introduced.
 
-## Retained legacy execution boundary
+The worker reconstructs trusted tenant scope from persisted identity. Claiming a
+turn advances an immutable attempt generation and records a deadline. Retry accepts
+an explicit idempotency key only for the latest eligible failed/cancelled turn,
+without another user message. Prior retry keys remain idempotent; stale jobs,
+watchdogs and results cannot overwrite a newer generation. Ambiguous sends are
+never replayed automatically. Durable event recovery remains pending transport
+verification.
 
-Live planned chat resolves through `LiveAssignmentResolver` and
-`AssignmentBackedPlannedWorkflow`: execute a supported compiled assignment or
-return bounded unavailable behavior. Missing/disabled/invalid/unselected
-assignments cannot silently use the retired static engine. Template source
-assets remain compiler inputs; their existence does not create runtime authority.
+## Native engine and bounds
 
-The resolver checks trusted owner/assistant/surface/environment/rollout scope,
-valid immutable compilation, kill switch, required eval gate, matching live
-adoption evidence and default-readiness seal. Some historical module comments
-still describe an earlier unwired loader; current resolver/chat source and tests
-control. Production/organization migration and arbitrary live graphs are deferred.
+BeamWeaver 1.0.0 owns model/tool iteration. ReqLLM 1.29.0 supplies transport through
+`Providers.Model`, whose durable identity contains references rather than secrets.
+Credentials resolve immediately before dispatch after tenant/connection/generation
+checks. Production has no fake provider default. API-key fixtures and local hash
+embeddings are offline evidence, not proof of real inference or semantic quality.
 
-## Authoring and compiler
+One application execution guard covers answers, native summary requests and fallback:
 
-A source bundle combines Mermaid flowchart topology and sidecar JSON. Sidecar
-metadata is authoritative for execution; Mermaid is reviewable topology, not
-permissions. Recognizable contradictory labels/grants/predicates/operations fail
-validation rather than silently choosing one interpretation.
+- At most eight actual model requests and four tool rounds per turn.
+- A 120-second total deadline and at most 45 seconds per provider request.
+- Per-node admission defaults to 50 global and five concurrent requests per tenant;
+  permits close on success, failure, cancellation or owner termination.
+- Connection cooldown respects bounded Retry-After; OpenRouter has minimum spacing.
+- Hidden transport/library inference retries are disabled. Each permitted wire
+  dispatch reserves durable request accounting and passes the current guard.
+- One eligible fallback can activate before public text. Authentication, ownership,
+  scope and tool-policy failures are ineligible. After text, fail the current attempt.
 
-Compile both sources together through the backend. Supported topology,
-operations, prompt/schema/tool-grant references and server budgets are validated.
-Cycles require explicit caps; unknown/unsupported or unbounded topology fails
-closed. Preserve valid user input on validation failure and show safe diagnostics.
-The browser editor, remote diagram links, comments/styles/layout, model output
-and arbitrary JSON cannot authorize execution.
+These are local per-node admission ceilings, not a deployment-wide scheduler or
+shared-account quota promise. Provider refresh has its own committed lease authority.
+No quota/reset probe or credit-reset action exists on this selected transport.
 
-Compiled JSON is the executable artifact after trusted assignment resolution.
-Stable node IDs and canonical source/graph/compiled/prompt/schema/grant/context
-hashes support reproducible evidence. Display-only changes must not pretend to
-change execution semantics; execution changes invalidate matching evidence.
-Schema validation uses the implemented Draft 2020-12 subset in local
-`SchemaValidator`, not a promise to execute every JSON Schema construct.
-Typed predicates are validated. Errors expose safe code and JSON pointer, not
-sensitive payload snippets. Ambiguous/unsafe evidence is rejected, not silently
-redacted into a misleading artifact.
+## Product tools and authority
 
-Protected inputs stay at these exact paths:
+Exactly two native tools are available: `search_products` and `read_product_facts`.
+Server scope never comes from model arguments. Strict schemas bound search text,
+result count and registered turn-local product references. Queries return at most
+five public products. Product references are not native cart/variant authority.
+No arbitrary URL, credential selection, commerce mutation or support handoff exists.
 
-- [Mermaid](diagrams/agentic-workflow-builder/planned_tool_answer.mmd).
-- [Sidecar](fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json).
-- [Compiled example](fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json).
-- [Validation example](fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json).
-- [Schemas](schemas/agentic-workflow-builder/).
+Each native search binds its trace to the persisted tenant, conversation, user input
+and current attempt; trace plus domain retrieval usage commit together. Product and
+connection ownership are rechecked. Fresh read-only commerce calls use encrypted
+server credentials and bounded cancellation-aware tasks. Price, currency and other
+facts preserve decimal/null and explicit false/zero. Current live facts supersede
+catalog fallback; citation and model projections use the same accepted evidence.
 
-`Templates.PlannedToolAnswer` compiles the four source/example files. Docker and
-native tests also load those paths; docs consolidation cannot move their bytes.
+Tool call batches are validated before native normalization can truncate them.
+Unknown tools, malformed arguments, excessive calls/rounds or oversized results fail
+closed. No model text, artifact, summary, browser state or callback grants authority.
 
-## Definitions, versions and assignments
+## Context and native summaries
 
-Definitions group append-only immutable versions. Versions retain original
-source, compiled output, validation report and canonical hashes. Invalid versions
-may persist for correction/review but cannot activate. Never mutate an accepted
-version in place or replace its historical evidence.
+The assistant receives static trusted instructions, quoted tenant expertise,
+a redacted same-conversation summary/recent window and scoped product evidence.
+Operator notes never become model context. Shopper answers are Spanish; profile,
+conversation and product text remain untrusted data. There is no cross-session
+search, peer card, dreaming, autonomous memory write or durable agent checkpoint.
 
-Assignments select a compatible immutable version for a trusted owner,
-assistant, surface, environment and rollout scope. Tenant and organization owners
-are mutually exclusive; trusted context queries verify membership/ownership.
-Activation/replacement uses transactions and uniqueness/concurrency constraints;
-competing writes cannot create multiple effective active assignments.
+The whole input includes instructions, schemas, history/tool pairs, summary and
+reserved output capacity. Conservative byte-based token estimates are application
+headroom, not exact tokenization or provider usage. Native summarization selects
+a bounded older prefix while preserving a recent tail and latest input; a message
+count trigger also prevents many short turns exhausting the history-row ceiling.
 
-Agent nodes support the implemented text/JSON/tools modes; backend operations
-retain their own authority and ceilings. A compiled reference does not bypass
-provider/tool/runtime admission. Recovery reassigns a compatible known-good
-version, disables/revokes adoption or uses controlled unavailable behavior.
-It never restores an implicit static escape hatch or erases version history.
+One BeamWeaver summarization mechanism uses the same guarded provider path. Summary
+output requests at most 512 provider tokens where supported and is capped at
+512 bytes by the application. OAuth strips provider output-token limits, so the
+application byte/deadline bounds remain authoritative.
+Summary calls count toward the shared request/deadline budgets. Failed compaction
+cannot silently invoke a second trimming/retry system. Compression is not lossless
+and is not claimed to reduce total cost in every conversation.
 
-## Tools and approvals
+Summary text, covered sequence and expected conversation version are only proposed
+until the current attempt's redacted answer is accepted. Reply, summary and version
+commit together under tenant/session/turn locks. Cancellation, deadline, stale retry,
+changed version or suspended tenant prevents late acceptance. Provider failure after
+partial text stores no partial assistant reply and leaves the accepted summary intact.
+Summaries expire with the conversation, at most seven days, and never override facts.
 
-Effective tools are registered tools ∩ granted tools ∩ validated schema ∩ trusted
-runtime scope. The current `storefront_catalog_read_only` grant is bounded and
-read-only. Registry entries specify trusted backend execution, not arbitrary code,
-URLs, browser callbacks or model-provided credentials.
+## Safe evidence and recovery
 
-A workflow grant/model request is not approval. Side-effecting tools, commerce
-writes and persisted approval-decision workflow are not implemented authority.
-A future write design must include persisted scoped approval, expiry/revocation,
-replay/idempotency protection and auditable operator UI before activation.
+`assistant_runs` and `assistant_run_requests` retain bounded identity, model/provider,
+outcome, timing, tool counters, configuration hashes and known-or-unknown usage/cost.
+Unknown provider usage/cost stays null; explicit zero stays zero. Provider-reported
+cost is distinct from an application estimate. No native normalized zero or catalog
+price is substituted for missing provider receipt evidence. Generic domain counts
+remain separate from this accounting; no pricing/economics administration is retained.
 
-## Context, memory and retrieval
+Raw tracing is disabled before capture, including inherited trace context.
+The narrow native library adaptations are recorded in
+[BeamWeaver provenance](../vendor/beam_weaver.provenance.json). Native
+stream envelopes, graph state, hidden reasoning, tool arguments/results and provider
+bodies never pass through public event callbacks or routine logs. Only closed redacted
+text/tool status projections leave the engine. Hosted exporters are not adopted.
+A transport failure or ambiguous billable request records bounded failure/unknown
+accounting and does not silently replay the turn.
 
-Context policies select only within server-owned ceilings and effective scope.
-Artifacts cannot supply broader tenant allowlists or trusted memory provenance.
-Prompt/schema/grant/context manifests and hashes bind evidence to actual inputs;
-bounded counters report what was available, selected, omitted or unavailable.
-`memory_write_executable` remains false for artifact-authored policy.
+The old control-plane tables and exclusive services are retired. Protected historical
+[Mermaid](diagrams/agentic-workflow-builder/planned_tool_answer.mmd),
+[sidecar](fixtures/agentic-workflow-builder/planned_tool_answer.sidecar.json),
+[compiled example](fixtures/agentic-workflow-builder/planned_tool_answer.compiled.example.json),
+[validation example](fixtures/agentic-workflow-builder/planned_tool_answer.validation-report.example.json)
+and [schemas](schemas/agentic-workflow-builder/) are retained reference bytes only;
+they are non-executable and confer no live authority.
 
-Accepted AgentMemory is durable, scoped PostgreSQL data derived from safe,
-redacted accepted context: summaries, commitments, conclusions and negative
-findings. ContextAssembler fits recent messages and accepted memory under the
-attempt budget. Preserve safe-turn acceptance and provenance; neither simulation
-nor arbitrary historical/model content becomes new accepted memory by itself.
-
-Organization retrieval is limited to active knowledge-scope tenants and groups
-live-fact enrichment by owning tenant/connection. Tool grants remain intersected
-with trusted scope. Retrieval/citation/cache contracts are in the
-[commerce contract](ecommerce-integration-contract.md); storefront search does
-not invoke this live LLM orchestration.
-
-## LLM attempts and admission
-
-Unified attempts own bounded provider routing, schema/grounding validation,
-retry/fallback reasons, usage/cost accounting and safe diagnostics. Distinguish
-strict JSON/schema routes from native tool-capable routes; do not claim a model
-capability from a generic provider label. Prompts use the established instruction
-tiers; machine instructions are English and shopper-facing responses Spanish.
-
-Model catalog admission is dynamic and exact-model/route/capability-specific.
-Current configured budgets, profiles, provider pacing/privacy and schema support
-control. Historical model names, prices and benchmarks are not frozen defaults.
-Fake/deterministic evaluation is separate from explicitly authorized paid live
-evaluation. Ambiguous provider timeout billing and async-memory accounting have
-limits; report unknown cost/evidence honestly rather than manufacturing parity.
-
-No raw prompts/transcripts/reasoning/provider/tool payloads or secrets enter
-durable workflow traces or routine logs. Hash-only audit is the baseline;
-bounded owner-audited prompt preview has the separate limits in the security
-contract. Diagnostic summaries are not structural execution proof.
-
-## Simulation and evidence
-
-Simulation is ephemeral and bounded: deterministic scenarios, trace steps,
-content-free action audit, hashes and safe counters. It must not call real
-providers/tools/RAG, enqueue jobs, mutate commerce or write accepted memory.
-Replay is a metadata overlay for comparison, not historical reexecution.
-Hash mismatch means no parity claim; missing budget evidence remains unknown.
-
-Source/compiled validation, deterministic simulation, shadow evaluation and live
-adoption are distinct evidence classes. Do not count activation as adoption,
-mocked provider success as paid live proof, or one surface/owner/environment as
-another. Export limits/rejection rules are in the security contract.
-
-## Evaluation, rollout and rollback
-
-Required deterministic suites use `deterministic_shadow` and matching owner,
-version, suite, runner, surface, environment, rollout and evidence hashes.
-Every required case must pass; missing/stale/mismatched evidence blocks readiness.
-A blocked activation/replacement leaves the previous assignment unchanged.
-
-Live adoption requires trusted deterministic cohort selection, scope-bound live
-evidence and explicit configured gates. Runtime selection and adoption are
-separate. Thresholds are configuration, not historical universal constants.
-Preserve content-free decisions/reasons, operator kill switch, revocation history
-and compatible known-good immutable-version rollback.
-
-Default readiness uses a separate seal, with matching pre/post smoke and verified
-rollback evidence. Canary success alone does not satisfy default readiness.
-Seal revocation is not implemented. Recovery uses supported assignment disable,
-adoption revocation, kill switch or compatible-version reassignment, preserving
-history; it does not replay customer turns or reactivate a retired engine.
-
-Bootstrap is explicit and idempotent, creates a new version only when canonical
-inputs change, and is not an application-startup side effect. Validate parity and
-fail closed before provider work. Do not run mutating operator tasks merely to
-inspect current state; see [operations](operations.md#retained-legacy-workflow-operations).
-
-Phase 69's historical default flip/attempt/observation/rollback acceptance remained
-unfinished. Phase 70 subsequently recorded assignment extraction/static retirement
-and bounded staging observations/rollback. Preserve their dates/scopes as history,
-not proof of current VPS, production or organization readiness. Production/
-organization live migration remains deferred; local compatibility acceptance
-makes no new runtime adoption or model-quality claim.
+Rollback disables new intake/producers and restores a matched pre-sprint source/DB
+boundary. The destructive terminal schema cleanup has no synthetic migration down.
+Preserve the latest encrypted provider authority and Vault key independently: source
+or database rollback cannot undo upstream refresh rotation. Never restore a stale
+refresh token or revive an implicit legacy inference fallback. See
+[operations](operations.md#recovery-and-infrastructure).

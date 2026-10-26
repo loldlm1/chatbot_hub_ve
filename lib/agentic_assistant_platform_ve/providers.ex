@@ -114,6 +114,37 @@ defmodule AgenticAssistantPlatformVe.Providers do
     end
   end
 
+  @doc "Returns a usable tenant-owned model reference without decrypting credentials."
+  def model(%Scope{} = scope, role) when role in [:primary, :fallback] do
+    with :ok <- active_scope(scope) do
+      role = Atom.to_string(role)
+
+      query =
+        from c in Connection,
+          where:
+            c.tenant_id == ^scope.tenant_id and c.role == ^role and c.enabled and
+              c.state == "ready" and
+              (c.auth_mode != "oauth" or not is_nil(c.account_fingerprint)),
+          select: {c.id, c.provider, c.auth_mode, c.model}
+
+      case Repo.one(query, @private) do
+        {id, provider, auth_mode, model} when provider in ["openai", "openrouter"] ->
+          {:ok,
+           %AgenticAssistantPlatformVe.Providers.Model{
+             tenant_id: scope.tenant_id,
+             connection_id: id,
+             provider: Credentials.provider(%{provider: provider, auth_mode: auth_mode}),
+             model: model
+           }}
+
+        _ ->
+          {:error, :not_found}
+      end
+    end
+  end
+
+  def model(_scope, _role), do: {:error, :forbidden}
+
   @doc false
   def fetch_active(tenant_id, id) do
     case Ecto.UUID.cast(id) do

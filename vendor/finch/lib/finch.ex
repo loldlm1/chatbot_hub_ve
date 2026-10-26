@@ -840,8 +840,21 @@ defmodule Finch do
           {:ok, acc} | {:error, Finch.error(), acc}
         when acc: term()
   def stream_while(%Request{} = req, name, acc, fun, opts \\ []) when is_function(fun, 2) do
+    {before_reducer, private} = Map.pop(req.private, :assistant_before_stream_reducer)
+    {no_pool_retry, private} = Map.pop(private, :assistant_no_pool_retry)
+    req = %{req | private: private}
+
+    fun = if is_function(before_reducer, 2) do
+      fn event, current ->
+        before_reducer.(event, current)
+        fun.(event, current)
+      end
+    else
+      fun
+    end
+
     request_span req, name do
-      __stream__(req, name, acc, fun, opts)
+      __stream__(req, name, acc, fun, opts, if(no_pool_retry == true, do: 0, else: 3))
     end
   end
 

@@ -24,8 +24,7 @@ handoff is authorized by this contract. Those need a new version/security plan.
 
 Infer tenant from token digest, not `tenant_id` in params. Active owner/tenant,
 key type/scopes, connection and store selection all remain required. A token for
-one store cannot authorize another host/store. Organization tokens/knowledge
-scopes and provider credentials remain separately authorized.
+one store cannot authorize another host/store. Organizations only group tenants and grant no chat, retrieval or provider scope.
 
 Generated API/widget/integration/admin keys use HMAC-SHA256 digests and one-time
 raw-key disclosure. Login session tokens use plain SHA-256 hashes and private
@@ -186,40 +185,30 @@ server integration/provider credentials. Tenant ownership and exact origin check
 remain domain invariants. Browser/parent context cannot authorize provider use,
 private tenant selection, commerce mutations or a wider retrieval scope.
 
-The retained legacy admin domain has no browser entrypoint. Its existing
-owner/audit/export restrictions below remain applicable to its offline callers
-until its owning retirement; they do not imply a current management UI.
+Internal owner intake reloads active owner authority and explicitly selects tenant
+scope before calling the same durable Chat service. Broad management APIs and new
+browser presentation are deferred. Model tools cannot mutate commerce, select other
+tenants/connections or grant approvals. Same-conversation summaries are untrusted
+context; they cannot override fresh product facts or confer private access.
 
-Internal admin is active-owner-only. Summary views show bounded safe identifiers,
-statuses, counters and hashes; diagnostics do not imply structural execution proof.
-Default views/copy/export never reconstruct raw prompts, transcripts, provider
-reasoning, tool payloads or credentials. Explicit prompt preview is owner-audited,
-bounded/redacted and accurately labels exact/current/unavailable evidence.
-Provider reasoning uses configured exclusion; hash-only attempt audit does not
-restore historical body capture. Safe internal return paths stay internal.
-
-Admin date filters allow 31 inclusive UTC days; compare at most three scoped
-attempts. Exports cap depth at eight, rows at 100 and bytes at 262,144; reject
-unsafe/ambiguous structures, never silently redact into misleading success or
-partially download. CSV is formula-safe. Record content-free action audit before
-sending. Summary, diagnostics and structural proof remain distinct labels.
+No raw prompts/transcripts/reasoning/provider/tool payloads or credentials enter
+public projections, routine logs or hosted traces. Provider connection status is
+closed metadata. Raw key disclosure remains limited to immediate scoped creation
+or rotation handoff; no redisplay or general transcript/attempt export is provided.
 
 ## Retention
 
-| Data | Default retention |
+| Data | Limit |
 | --- | --- |
-| Recent redacted messages; stale-session expiry | 7 days |
-| Structured-output detail, provider-path events, attempt IO audit | 7 days |
-| Workflow state snapshots | 7 days |
+| Redacted conversation messages and same-session summary | Conversation expiry, at most 7 days |
+| Durable SSE detail in the replacement transport | At most 7 days; transport implementation pending |
 | Retrieval traces | 30 days |
-| Usage events, integration events | 90 days |
+| Safe run/request metadata, usage events and integration events | 90 days |
 
-Summaries/accepted safe memory, ratings, rollups and action audit have distinct
-storage/pruning policies; this table is not a promise that one worker deletes
-everything. Stale-session cleanup marks retained rows expired, not deleted.
-Short-retention cleanup must not delete safe summaries, usage rollups, LLM attempt
-metadata or action audit without a separately authorized retention change. Durable
-AgentMemory without `expires_at` is preserved. No permanent full transcripts by
-default. Never log raw messages,
+Conversation mutations already reject expired sessions. The durable transport
+sprint owns read-time expiry denial, detail pruning and verification that short
+retention does not cascade into 90-day safe accounting. Aggregates and action-audit
+policy remain separate. No permanent full transcripts, cross-session accepted
+memory or workflow snapshots remain in the active backend. Never log raw messages,
 prompts, credentials, provider/tool payloads or full request/response bodies.
 See [operations](operations.md#debugging) for redacted correlation/recovery.

@@ -5,6 +5,43 @@ defmodule ReqLLM.Usage.Normalize do
   alias ReqLLM.Usage.Image
   alias ReqLLM.Usage.Tool
 
+  # Preserve explicit wire facts separately from inferred counters and catalog
+  # pricing. Only this closed numeric projection may cross the receipt boundary.
+  @doc false
+  def reported_usage(raw, format) do
+    raw = if is_map(raw), do: raw, else: %{}
+    {input, output} = if format == :chat, do: {"prompt_tokens", "completion_tokens"}, else: {"input_tokens", "output_tokens"}
+    cached = if format == :chat do
+      reported_detail(raw, "prompt_tokens_details", "cached_tokens")
+    else
+      first_reported_count([reported_detail(raw, "input_tokens_details", "cached_tokens"), reported_detail(raw, "prompt_tokens_details", "cached_tokens")])
+    end
+    reasoning = if format == :chat do
+      reported_detail(raw, "completion_tokens_details", "reasoning_tokens")
+    else
+      first_reported_count([raw["reasoning_tokens"], reported_detail(raw, "output_tokens_details", "reasoning_tokens"), reported_detail(raw, "completion_tokens_details", "reasoning_tokens")])
+    end
+    cost = raw["cost"]
+    %{
+      input_tokens: reported_count(raw[input]),
+      output_tokens: reported_count(raw[output]),
+      total_tokens: reported_count(raw["total_tokens"]),
+      cached_tokens: reported_count(cached),
+      reasoning_tokens: reported_count(reasoning),
+      provider_cost: if(format == :chat and is_number(cost) and cost >= 0, do: cost, else: nil)
+    }
+  end
+
+  defp reported_count(value) when is_integer(value) and value >= 0 and value <= 9_223_372_036_854_775_807, do: value
+  defp reported_count(_), do: nil
+  defp first_reported_count(values), do: Enum.find_value(values, &reported_count/1)
+  defp reported_detail(raw, key, field) do
+    case raw[key] do
+      details when is_map(details) -> details[field]
+      _ -> nil
+    end
+  end
+
   @spec tool_usage(any()) :: map()
   def tool_usage(usage), do: Tool.normalize(usage)
 
@@ -86,6 +123,7 @@ defmodule ReqLLM.Usage.Normalize do
     retained =
       usage
       |> Map.take([
+        :reported_usage,
         :cache_storage_token_hours,
         "cache_storage_token_hours",
         :input_tokens_details,

@@ -35,7 +35,6 @@ defmodule AgenticAssistantPlatformVeWeb.ConnCase do
       import AgenticAssistantPlatformVe.EcommerceFixtures
       import AgenticAssistantPlatformVe.OrganizationsFixtures
       import AgenticAssistantPlatformVe.TenantsFixtures
-      import AgenticAssistantPlatformVe.WidgetFixtures
     end
   end
 

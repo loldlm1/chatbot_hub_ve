@@ -237,6 +237,11 @@ defmodule ReqLLM.Streaming do
     server_opts = [
       provider_mod: provider_mod,
       model: model,
+      assistant_usage_observer:
+        get_in(Keyword.get(opts, :req_http_options, []), [
+          :finch_private,
+          :assistant_on_reported_usage
+        ]),
       pricing_context: Keyword.get(opts, :pricing_context),
       protocol_parser:
         protocol_parser_for_transport(transport) ||

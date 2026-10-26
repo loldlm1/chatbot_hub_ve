@@ -1,6 +1,6 @@
 defmodule AgenticAssistantPlatformVe.Providers.LogFilter do
   @moduledoc """
-  Removes unstructured provider-library payloads before any Logger handler sees them.
+  Removes provider and private assistant-process payloads before any Logger handler sees them.
 
   Provider errors may contain credentials, prompts and raw response bodies. The
   application reports bounded classifications separately at its own boundary.
@@ -54,13 +54,21 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilter do
   defp library?(module) when is_atom(module) do
     name = Atom.to_string(module)
 
-    name in ["Elixir.ReqLLM", "Elixir.BeamWeaver", "Elixir.Req", "Elixir.Finch", "Elixir.Mint"] or
+    name in [
+      "Elixir.ReqLLM",
+      "Elixir.BeamWeaver",
+      "Elixir.Req",
+      "Elixir.Finch",
+      "Elixir.Mint",
+      "Elixir.AgenticAssistantPlatformVe.Assistant"
+    ] or
       String.starts_with?(name, [
         "Elixir.ReqLLM.",
         "Elixir.BeamWeaver.",
         "Elixir.Req.",
         "Elixir.Finch.",
-        "Elixir.Mint."
+        "Elixir.Mint.",
+        "Elixir.AgenticAssistantPlatformVe.Assistant."
       ])
   end
 end

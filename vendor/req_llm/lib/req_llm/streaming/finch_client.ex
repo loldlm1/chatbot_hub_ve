@@ -264,6 +264,7 @@ defmodule ReqLLM.Streaming.FinchClient do
           forward_stream_failure(stream_server_pid, reason)
       end
     catch
+      :throw, :assistant_response_limit -> forward_stream_failure(stream_server_pid, :output_limit)
       :exit, reason -> forward_stream_failure(stream_server_pid, {:exit, reason})
       kind, reason -> forward_stream_failure(stream_server_pid, {kind, reason})
     end
@@ -336,12 +337,52 @@ defmodule ReqLLM.Streaming.FinchClient do
     # Application-owned guards must run in this transport task after pool setup,
     # rather than only during construction before its asynchronous handoff.
     {before_dispatch, private} = Map.pop(private, :req_llm_before_dispatch)
+    {response_limit, private} = Map.pop(private, :assistant_max_response_bytes)
+    {on_headers, private} = Map.pop(private, :assistant_on_response_headers)
+    request = %{request | private: private}
 
     case if(before_dispatch, do: before_dispatch.(), else: :ok) do
-      :ok -> Finch.stream(%{request | private: private}, finch_name, acc, callback, opts)
+      :ok -> bounded_stream(request, finch_name, acc, callback, opts, response_limit, on_headers)
       {:error, reason} -> {:error, reason, acc}
     end
   end
+
+  # The raw bound precedes Retry's error-body collection and provider SSE/JSON
+  # decoding, including hidden reasoning and tool-argument fragments.
+  defp bounded_stream(request, name, acc, callback, opts, limit, on_headers)
+       when is_integer(limit) and limit > 0 do
+    initial = %{upstream: acc, bytes: 0, exceeded: false, status: nil}
+
+    result = Finch.stream_while(request, name, initial, fn
+      {:status, status} = event, state ->
+        {:cont, %{state | status: status, upstream: callback.(event, state.upstream)}}
+
+      {:headers, headers} = event, state ->
+        if is_function(on_headers, 2), do: on_headers.(state.status, headers)
+        {:cont, %{state | upstream: callback.(event, state.upstream)}}
+
+      {:data, chunk} = event, state ->
+        bytes = state.bytes + byte_size(chunk)
+        if bytes > limit do
+          {:halt, %{state | exceeded: true}}
+        else
+          {:cont, %{state | bytes: bytes, upstream: callback.(event, state.upstream)}}
+        end
+
+      event, state ->
+        {:cont, %{state | upstream: callback.(event, state.upstream)}}
+    end, opts)
+
+    case result do
+      {:ok, %{exceeded: true}} -> throw(:assistant_response_limit)
+      {:error, _, %{exceeded: true}} -> throw(:assistant_response_limit)
+      {:ok, state} -> {:ok, state.upstream}
+      {:error, reason, state} -> {:error, reason, state.upstream}
+    end
+  end
+
+  defp bounded_stream(request, name, acc, callback, opts, _limit, _on_headers),
+    do: Finch.stream(request, name, acc, callback, opts)
 
   defp ensure_connection_pool(finch_name, pool, pool_options) do
     case Finch.find_pool(finch_name, pool) do
