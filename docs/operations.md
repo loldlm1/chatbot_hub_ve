@@ -34,6 +34,56 @@ The backend no longer builds or serves browser assets. Retired widget/admin
 route tests are removed; retained account/token/audit/search/callback tests stay.
 Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention.
 
+## Rc6 headless compatibility rehearsal
+
+Use an isolated checkout of the current headless backend and the exact reviewed
+Rails/Next pair in the [contract](ecommerce-integration-contract.md#verified-rc6-headless-pair-2026-10-26).
+Preserve the other task's worktree/checkpoint and all frozen frontend inputs.
+
+1. Before any application start, select an absent owned development `PGDATABASE`
+   and a separately absent `MIX_TEST_PARTITION`. Development and test config use
+   `PGHOST`, `PGUSER` and `PGPASSWORD`; they do not read `PGPORT`. Preserve a stable
+   private `TOKEN_DIGEST_SECRET` and Base64-encoded 32-byte
+   `AGENTIC_ASSISTANT_PLATFORM_CREDENTIALS_KEY` outside disposable task storage.
+   Omit `PHX_SERVER` for finite commands; its presence enables serving even when
+   its value is the string `false`.
+2. Create/migrate only the selected development database. Use native
+   `mix assistant.bootstrap` with a unique QA identity, an absent 0600 handoff in
+   an owned 0700 external parent, a loopback origin and `--sample-product`. It
+   creates disabled commerce/no-provider state; repeated identities are refused.
+3. Create the store-bound Rails read bearer through its existing integration-token
+   domain operation. Pass it privately as `raw_credential` to
+   `Ecommerce.create_connection_setting`; reload through
+   `resolve_connection_token` and `build_connection`. Match provider
+   `spree_store_ve` and exact source-store identity. No credentials in arguments,
+   logs, browser storage or committed fixtures.
+4. Grant callback access separately through `ApiKeys.create_key`, explicitly
+   setting only `integration:catalog:events`. Omitting scopes grants every allowed
+   integration scope. Bootstrap's `integration:catalog:read` key cannot callback;
+   the events key cannot search. Neither is a staff OAuth/delegation grant.
+5. Use the existing HTTP client, catalog sync/worker and scoped contexts for
+   producer checks. A temporary private orchestration may enable only its loopback
+   endpoint and use Oban's native manual mode; process accepted events through
+   `Integrations.Workers.EventWorker` and verify persisted processed state.
+   `RAG.Chunks.upsert_product_chunks` supplies real lexical chunks without an
+   embedding call. Search itself disables query embeddings and live-facts calls.
+   Keep public search, scope denials, duplicate receipts and deletion checks.
+6. Keep `RAG_EMBEDDING_PROVIDER=local`, `RAG_BUMBLEBEE_ENABLED=false` and provider/
+   Sentry credentials absent. Use synthetic products with exact prices, missing
+   prices and zero stock; compare existing Rails finance/identity/media afterward.
+   Never use a paid order or issued artifact as callback/delete test material.
+7. Finish by disabling the owned synthetic connections, revoking their temporary
+   keys/read bearer, canceling only owned pending work and stopping owned listeners.
+   Keep the matching database dump, stable keys and source/check receipts privately.
+   A source revert cannot decrypt data with replacement keys or undo external work.
+
+The 2026-10-26 run passed 45 focused tests and 52 real boundary checks with no backend
+source repair. All six maintained narratives and frozen browser/package/QA inputs
+were preserved. Broad `mix precommit`/`quality.agent` repetition was unnecessary
+for these documentation-only changes; source/auth/data behavior changes still
+require the normal mandatory gates. No live model, frontend build, deployment or
+provider credential was used. The future staff bubble requires its own plan.
+
 ## Provider transport boundary
 
 `Providers.Model` implements BeamWeaver 1.0.0's native ChatModel contract through
