@@ -15,6 +15,7 @@ defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
       |> Session.create_changeset(%{
         tenant_id: scope.tenant_id,
         origin: origin,
+        capability_digest: Map.get(attrs, :capability_digest),
         last_seen_at: now,
         expires_at: expires_at(now)
       })
@@ -45,9 +46,18 @@ defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
   end
 
   def with_locked(%Scope{} = scope, identity, fun) do
+    lock_session(scope, identity, fun, true)
+  end
+
+  @doc "Internal terminal settlement only; ownership is still freshly locked after suspension/expiry."
+  def settle_locked(%Scope{} = scope, identity, fun) do
+    lock_session(scope, identity, fun, false)
+  end
+
+  defp lock_session(scope, identity, fun, active?) do
     Repo.transaction(
       fn ->
-        lock_tenant!(scope)
+        if active?, do: lock_tenant!(scope), else: lock_owned_tenant!(scope)
         query = from s in Session, where: s.tenant_id == ^scope.tenant_id, lock: "FOR UPDATE"
 
         query =
@@ -57,13 +67,26 @@ defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
 
         session = Repo.one(query, @private) || Repo.rollback(:not_found)
 
-        case ensure_active(session) do
+        case if(active?, do: ensure_active(session), else: {:ok, session}) do
           {:ok, _} -> fun.(session)
           {:error, reason} -> Repo.rollback(reason)
         end
       end,
       @private
     )
+  end
+
+  defp lock_owned_tenant!(scope) do
+    case Repo.one(
+           from(t in Tenant,
+             where: t.id == ^scope.tenant_id and t.public_id == ^scope.tenant_public_id,
+             lock: "FOR SHARE"
+           ),
+           @private
+         ) do
+      %Tenant{} -> :ok
+      _ -> Repo.rollback(:not_found)
+    end
   end
 
   def lock_tenant!(scope) do
@@ -117,11 +140,13 @@ defmodule AgenticAssistantPlatformVe.Chat.SessionStore do
 
   defp fetch(scope, key, id) do
     with {:ok, _} <- Tenants.ensure_active_scope(scope) do
+      now = utc_now()
+
       Repo.one(
         from(s in Session,
           where:
             s.tenant_id == ^scope.tenant_id and
-              field(s, ^key) == ^id
+              field(s, ^key) == ^id and s.status == "active" and s.expires_at > ^now
         ),
         @private
       )

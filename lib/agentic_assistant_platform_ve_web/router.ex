@@ -1,6 +1,46 @@
 defmodule AgenticAssistantPlatformVeWeb.Router do
   use AgenticAssistantPlatformVeWeb, :router
 
+  @impl Plug
+  def call(conn, _opts), do: AgenticAssistantPlatformVeWeb.HttpDispatch.call(__MODULE__, conn)
+
+  pipeline :chat do
+    plug AgenticAssistantPlatformVeWeb.Plugs.ChatAuth
+  end
+
+  pipeline :chat_preflight do
+    plug AgenticAssistantPlatformVeWeb.Plugs.ChatPreflight
+  end
+
+  scope "/api/v2/chat" do
+    pipe_through :chat_preflight
+    options "/conversations", AgenticAssistantPlatformVeWeb.HealthController, :show
+    options "/conversations/:id", AgenticAssistantPlatformVeWeb.HealthController, :show
+    options "/conversations/:id/turns", AgenticAssistantPlatformVeWeb.HealthController, :show
+
+    options "/conversations/:id/turns/:turn_id/events",
+            AgenticAssistantPlatformVeWeb.HealthController,
+            :show
+
+    options "/conversations/:id/turns/:turn_id/cancel",
+            AgenticAssistantPlatformVeWeb.HealthController,
+            :show
+
+    options "/conversations/:id/turns/:turn_id/retry",
+            AgenticAssistantPlatformVeWeb.HealthController,
+            :show
+  end
+
+  scope "/api/v2/chat", AgenticAssistantPlatformVeWeb.Api.V2.Chat do
+    pipe_through :chat
+    post "/conversations", ConversationController, :create
+    get "/conversations/:id", ConversationController, :show
+    post "/conversations/:id/turns", TurnController, :create
+    get "/conversations/:id/turns/:turn_id/events", EventController, :index
+    post "/conversations/:id/turns/:turn_id/cancel", TurnController, :cancel
+    post "/conversations/:id/turns/:turn_id/retry", TurnController, :retry
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end

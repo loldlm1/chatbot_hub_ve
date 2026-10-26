@@ -21,34 +21,13 @@ defmodule AgenticAssistantPlatformVeWeb.Telemetry do
 
   def metrics do
     [
-      # Phoenix Metrics
-      summary("phoenix.endpoint.start.system_time",
+      # Closed application HTTP spans; no connection, path or payload capture.
+      summary("agentic_assistant_platform_ve.http.start.system_time",
+        tags: [:method],
         unit: {:native, :millisecond}
       ),
-      summary("phoenix.endpoint.stop.duration",
-        unit: {:native, :millisecond}
-      ),
-      summary("phoenix.router_dispatch.start.system_time",
-        tags: [:route],
-        unit: {:native, :millisecond}
-      ),
-      summary("phoenix.router_dispatch.exception.duration",
-        tags: [:route],
-        unit: {:native, :millisecond}
-      ),
-      summary("phoenix.router_dispatch.stop.duration",
-        tags: [:route],
-        unit: {:native, :millisecond}
-      ),
-      summary("phoenix.socket_connected.duration",
-        unit: {:native, :millisecond}
-      ),
-      sum("phoenix.socket_drain.count"),
-      summary("phoenix.channel_joined.duration",
-        unit: {:native, :millisecond}
-      ),
-      summary("phoenix.channel_handled_in.duration",
-        tags: [:event],
+      summary("agentic_assistant_platform_ve.http.stop.duration",
+        tags: [:method, :status],
         unit: {:native, :millisecond}
       ),
 

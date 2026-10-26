@@ -108,8 +108,8 @@
   summaries are untrusted context and expire with their conversation; no cross-session memory.
 - Legacy admin, v1 widget/organization-widget routes, LiveView sockets and browser
   asset serving are retired. Preserve frozen browser source/package/QA inputs for
-  their owning frontend plan; see the operations inventory. New chat HTTP routes
-  remain unavailable until their durable service and authorization are verified.
+  their owning frontend plan; see the operations inventory. The v2 chat HTTP contract uses digest-derived tenant scope, exact origins and
+  a separate per-conversation capability. Durable replay never starts inference.
   Parent/browser context cannot grant private scope or provider authority.
 - Use native Phoenix JSON controllers/routes, existing contexts and bundles.
   No inline scripts, React/Vite/widget runtime or new frontend dependencies.

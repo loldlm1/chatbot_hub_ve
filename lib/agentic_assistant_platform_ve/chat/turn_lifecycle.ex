@@ -4,6 +4,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
   alias AgenticAssistantPlatformVe.{Repo, Tenants}
 
   alias AgenticAssistantPlatformVe.Chat.{
+    EventStore,
     Message,
     MessageStore,
     Redactor,
@@ -15,7 +16,7 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
 
   alias AgenticAssistantPlatformVe.Chat.Workers.TurnDeadlineWorker
   @private [log: false, telemetry_event: nil, timeout: 3_000]
-  @reasons ~w(provider_unavailable provider_timeout rate_limited provider_cooldown output_limit cancelled forbidden request_limit accounting_unavailable invalid_provider_response tenant_inactive deadline_exceeded context_limit summary_unavailable invalid_tool_call input_limit execution_failed event_unavailable stale_attempt stale_conversation session_expired session_closed)
+  @reasons ~w(provider_unavailable provider_timeout rate_limited provider_cooldown output_limit cancelled forbidden request_limit accounting_unavailable invalid_provider_response tenant_inactive deadline_exceeded context_limit summary_unavailable invalid_tool_call input_limit execution_failed event_unavailable stale_attempt stale_conversation session_expired session_closed worker_lost ambiguous_send)
 
   def claim(scope, identity, expected_generation \\ nil, expected_retry_count \\ nil) do
     with_locked(scope, identity, fn session, turn ->
@@ -63,12 +64,17 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
             _ -> Repo.rollback(:enqueue_failed)
           end
 
+          turn = EventStore.insert!(scope, session, turn, "turn.started", %{})
           {turn, snapshot!(scope, session, turn)}
       end
     end)
     |> case do
-      {:ok, {turn, snapshot}} -> {:ok, turn, snapshot}
-      error -> error
+      {:ok, {turn, snapshot}} ->
+        EventStore.notify(turn)
+        {:ok, turn, snapshot}
+
+      error ->
+        error
     end
   end
 
@@ -92,39 +98,56 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
         )
         |> Repo.update!(@private)
 
-        turn
-        |> Ecto.Changeset.change(
-          status: "completed",
-          public_status: "completed",
-          assistant_message_id: message.id,
-          completed_at: SessionStore.utc_now()
+        completed =
+          turn
+          |> Ecto.Changeset.change(
+            status: "completed",
+            public_status: "completed",
+            assistant_message_id: message.id,
+            completed_at: SessionStore.utc_now()
+          )
+          |> Repo.update!(@private)
+
+        EventStore.insert!(
+          scope,
+          session,
+          completed,
+          "turn.completed",
+          EventStore.completed_payload(session, result)
         )
-        |> Repo.update!(@private)
       end)
+      |> EventStore.notify_result()
     end
   end
 
   def complete(_, _, _), do: {:error, :invalid_provider_response}
 
   def fail(scope, %Turn{} = attempt, reason) do
-    with_locked(scope, attempt.id, fn _session, turn ->
+    SessionStore.settle_locked(scope, attempt.chat_session_id, fn session ->
+      turn = TurnStore.locked!(scope, session, attempt.id)
+
       if turn.attempt_generation != attempt.attempt_generation or
+           turn.retry_count != attempt.retry_count or
            turn.status not in ["queued", "running"],
          do: Repo.rollback(:stale_attempt)
 
       reason = safe_reason(reason)
       status = if reason == "cancelled", do: "cancelled", else: "failed"
 
-      turn
-      |> Ecto.Changeset.change(
-        status: status,
-        public_status: status,
-        error_type: reason,
-        error_message: nil,
-        completed_at: SessionStore.utc_now()
-      )
-      |> Repo.update!(@private)
+      failed =
+        turn
+        |> Ecto.Changeset.change(
+          status: status,
+          public_status: status,
+          error_type: reason,
+          error_message: nil,
+          completed_at: SessionStore.utc_now()
+        )
+        |> Repo.update!(@private)
+
+      EventStore.insert!(scope, session, failed, "turn.#{status}", %{"reason" => reason})
     end)
+    |> EventStore.notify_result()
   end
 
   def cancel(scope, session_id, origin, identity) do
@@ -133,20 +156,24 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
       turn = TurnStore.locked!(scope, session, identity)
 
       if turn.status in ["queued", "running"] do
-        turn
-        |> Ecto.Changeset.change(
-          status: "cancelled",
-          public_status: "cancelled",
-          error_type: "cancelled",
-          error_message: nil,
-          cancel_requested_at: SessionStore.utc_now(),
-          completed_at: SessionStore.utc_now()
-        )
-        |> Repo.update!(@private)
+        cancelled =
+          turn
+          |> Ecto.Changeset.change(
+            status: "cancelled",
+            public_status: "cancelled",
+            error_type: "cancelled",
+            error_message: nil,
+            cancel_requested_at: SessionStore.utc_now(),
+            completed_at: SessionStore.utc_now()
+          )
+          |> Repo.update!(@private)
+
+        EventStore.insert!(scope, session, cancelled, "turn.cancelled", %{"reason" => "cancelled"})
       else
         turn
       end
     end)
+    |> EventStore.notify_result()
   end
 
   def check(scope, %Turn{} = attempt) do
@@ -235,10 +262,12 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnLifecycle do
     }
   end
 
-  defp require_current!(attempt, session, turn) do
+  @doc false
+  def require_current!(attempt, session, turn) do
     cond do
       turn.status != "running" or turn.cancel_requested_at != nil or
-          turn.attempt_generation != attempt.attempt_generation ->
+        turn.attempt_generation != attempt.attempt_generation or
+          turn.retry_count != attempt.retry_count ->
         Repo.rollback(:stale_attempt)
 
       deadline_due?(turn.deadline_at) ->

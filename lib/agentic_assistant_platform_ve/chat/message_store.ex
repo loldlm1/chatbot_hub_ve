@@ -64,17 +64,25 @@ defmodule AgenticAssistantPlatformVe.Chat.MessageStore do
       limit = Keyword.get(opts, :limit, 200)
       limit = if is_integer(limit) and limit in 1..200, do: limit, else: 200
 
-      Repo.all(
-        from(m in Message,
-          where:
-            m.tenant_id == ^scope.tenant_id and
-              m.chat_session_id == ^session.id,
-          order_by: [desc: m.sequence],
-          limit: ^limit
-        ),
-        @private
-      )
-      |> Enum.reverse()
+      SessionStore.with_locked(scope, session.id, fn current ->
+        now = SessionStore.utc_now()
+
+        Repo.all(
+          from(m in Message,
+            where:
+              m.tenant_id == ^scope.tenant_id and
+                m.chat_session_id == ^current.id and m.retention_until > ^now,
+            order_by: [desc: m.sequence],
+            limit: ^limit
+          ),
+          @private
+        )
+        |> Enum.reverse()
+      end)
+      |> case do
+        {:ok, rows} -> rows
+        error -> error
+      end
     end
   end
 

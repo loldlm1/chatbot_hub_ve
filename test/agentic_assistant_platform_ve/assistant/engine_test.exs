@@ -281,7 +281,24 @@ defmodule AgenticAssistantPlatformVe.Assistant.EngineTest do
     {:ok, _claimed, native_snapshot} =
       AgenticAssistantPlatformVe.Chat.TurnLifecycle.claim(ctx.scope, turn.id)
 
-    assert {:ok, result} = Assistant.run(ctx.scope, native_snapshot, ctx.opts)
+    owner = self()
+
+    opts =
+      Keyword.put(ctx.opts, :on_event, fn event ->
+        send(owner, {:native_tool, event})
+        :ok
+      end)
+
+    assert {:ok, result} = Assistant.run(ctx.scope, native_snapshot, opts)
+
+    assert_receive {:native_tool,
+                    %{type: :tool_status, name: "search_products", phase: :completed} = completed}
+
+    assert Map.keys(completed) |> Enum.sort() == [:name, :phase, :type]
+
+    assert_receive {:native_tool,
+                    %{type: :tool_status, name: "read_product_facts", phase: :completed}}
+
     assert [citation] = result.citations
     assert citation["reference"] == "p_#{product.id}"
     assert citation["price"] == "0.00" and citation["purchasable"] == false

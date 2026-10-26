@@ -20,7 +20,19 @@ defmodule AgenticAssistantPlatformVe.Application do
         {Task.Supervisor,
          name: AgenticAssistantPlatformVe.Assistant.CleanupSupervisor, max_children: 50},
         {Registry, keys: :unique, name: AgenticAssistantPlatformVe.Chat.ActiveTurns},
+        Supervisor.child_spec(
+          {Task.Supervisor,
+           name: AgenticAssistantPlatformVe.Chat.StreamSupervisor, max_children: 100},
+          id: AgenticAssistantPlatformVe.Chat.StreamSupervisor
+        ),
         AgenticAssistantPlatformVe.Providers.Admission,
+        Supervisor.child_spec(
+          {AgenticAssistantPlatformVe.Providers.Admission,
+           name: AgenticAssistantPlatformVe.Chat.StreamAdmission,
+           global_limit: 100,
+           per_tenant_limit: 10},
+          id: AgenticAssistantPlatformVe.Chat.StreamAdmission
+        ),
         AgenticAssistantPlatformVe.Providers.Cooldown,
         {AgenticAssistantPlatformVe.RAG.Cache,
          Application.fetch_env!(:agentic_assistant_platform_ve, :rag)[:retrieval_cache] || []}

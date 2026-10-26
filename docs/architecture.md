@@ -64,9 +64,10 @@ See [execution and context](workflows.md).
 
 The backend currently serves health/status, scoped storefront search and catalog
 callbacks. Admin/v1 widget controllers, views, LiveView sockets and static asset
-serving are retired. A replacement chat API is not exposed yet. The accepted
-durable v2 transport will expose the implemented engine after its authorization,
-event replay and retention checks pass; no request falls back to a canned or
+serving are retired. The v2 chat API exposes the durable assistant service with
+widget-key scope, exact origins and a per-conversation capability. Redacted events
+commit before content-free notification; subscribers catch up from owned durable
+rows. Reconnect never regenerates an answer. No request falls back to a canned or
 legacy widget response.
 
 Next still calls Phoenix search server-side. Custom `spree_product_<integer>`
@@ -93,12 +94,15 @@ LiveView dependencies or old endpoints still support those bundles/tests.
 - Chat persists accepted input plus its Oban job atomically, reserves reply sequence
   slots, serializes conversation execution and fences retries/cancellation by
   immutable generation. Accepted reply/summary/version updates commit together.
-  The chat queue remains paused and replacement HTTP transport remains unavailable
-  pending the durable API/retention sprint.
+  The chat queue is enabled after durable transport verification. Lost workers
+  settle bounded accounting and terminal state without automatically replaying a
+  potentially billed request. Earlier orphan attempts cannot overwrite a live retry.
 - Native same-conversation summarization keeps a recent window under conservative
   input estimates. Summaries cannot override current facts or grant authority.
   Safe runs/request accounting preserves unknown usage/cost and explicit zero,
   independently of seven-day conversation detail; no raw prompt/provider body capture.
+  Capability digests, durable attempt events, read-time expiry and scoped pruning
+  protect anonymous history. A lean session identity can outlive expired detail.
 - Encrypted tenant provider connections have one primary mode and a fallback that
   starts disabled. OAuth refresh uses short committed leases and generation fencing;
   uncertain rotation cannot supply credentials. Dedicated local OAuth import/refresh

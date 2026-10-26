@@ -5,6 +5,8 @@ defmodule AgenticAssistantPlatformVe.Chat do
   alias AgenticAssistantPlatformVe.Assistant.ExecutionGuard
 
   alias AgenticAssistantPlatformVe.Chat.{
+    ConversationAccess,
+    EventStore,
     MessageStore,
     SessionStore,
     Turn,
@@ -15,6 +17,16 @@ defmodule AgenticAssistantPlatformVe.Chat do
   @registry AgenticAssistantPlatformVe.Chat.ActiveTurns
 
   def start_session(scope, attrs \\ %{}), do: SessionStore.start_session(scope, attrs)
+  def create_conversation(scope, origin), do: ConversationAccess.create(scope, origin)
+
+  def authorize_conversation(scope, id, origin, capability),
+    do: ConversationAccess.authorize(scope, id, origin, capability)
+
+  def append_event(scope, turn, event), do: EventStore.append(scope, turn, event)
+
+  def events_after(scope, session_id, turn_id, cursor, opts \\ []),
+    do: EventStore.events_after(scope, session_id, turn_id, cursor, opts)
+
   def get_session(scope, id), do: SessionStore.get(scope, id)
   def get_session_by_public_id(scope, id), do: SessionStore.get_by_public_id(scope, id)
   def resume_session(scope, id, attrs \\ %{}), do: SessionStore.resume(scope, id, attrs)
@@ -90,7 +102,8 @@ defmodule AgenticAssistantPlatformVe.Chat do
         if ready, do: ready.(guard)
       end)
       |> Keyword.put(:on_event, fn event ->
-        with :ok <- TurnLifecycle.check(scope, turn) do
+        with :ok <- TurnLifecycle.check(scope, turn),
+             :ok <- EventStore.append(scope, turn, event) do
           if callback, do: callback.(event), else: :ok
         end
       end)

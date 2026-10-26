@@ -212,8 +212,11 @@ scripts target removed surfaces and are disconnected, not current QA commands.
 Seeding is empty, including release seed operations. The old workflow/memory/model
 catalog imports, exclusive workers, queues, cron producers and global fixture
 imports are retired. Keep catalog, embeddings, provider refresh, usage and their
-five current retention/rollup cron entries. Converted Chat remains paused until
-its durable transport sprint is verified; no legacy jobs are imported or drained.
+six current recovery/retention/rollup cron entries. Chat is enabled after durable
+transport verification; no legacy jobs are imported or drained. The one-minute
+recovery job settles interrupted attempts without automatic upstream replay.
+Retention and safe accounting pruning accept a valid explicit tenant scope or the
+trusted global cron; malformed explicit scope fails before any mutation.
 The original pre-conversion QA database stays matched to the pre-sprint source.
 
 The terminal migration preserves historical migration bytes and drops 37 obsolete
@@ -350,6 +353,47 @@ external-provider or widget/chat acceptance. Cold dev compilation/native detail
 needed bounded 90-second navigation allowances. Existing Next cacheComponents
 runtime-data/prerender and logo aspect warnings remain. No checkout, payment,
 PDF issuance, real model/provider trial or production proof was part of this work.
+
+## Durable transport acceptance — 2026-10-26
+
+The v2 adapters passed focused lifecycle, replay, expiry, scope, CORS and privacy
+checks. A native HTTP/2 slow-reader test verified that the independent 30-second
+subscriber lease terminates a blocked request, reclaims its permit and leaves the
+durable turn running. No transport timeout was weakened for that test.
+
+Chromium 151 exercised the actual local API from an ephemeral allowed-origin page:
+creation, idempotent acceptance, committed deltas, disconnect/reconnect with a
+cursor, one completed terminal, explicit cancellation and one cancelled terminal.
+Wrong capabilities were denied, auth and parser errors (400/413/415) were readable from the allowed origin,
+and an unconfigured origin was blocked. Final subscriber permits and provider
+request count were zero. These were synthetic durable event fixtures with the
+inference queue deliberately paused, proving transport only. Real OAuth inference,
+native summary, enabled OpenRouter fallback and semantic-model acceptance remain
+Sprint 6 work; offline/provider fixtures do not replace that evidence.
+
+A second absent owned database passed all 81 historical/current migrations, the
+new additive migration's down/up path, capability ownership, durable cancellation
+replay and orphan-accounting repair. It contained no provider credential or real
+provider request. Short-lived detail pruning drains dependent events before
+parent deletion; scoped continuation jobs drain additional bounded batches.
+
+The native HTTP boundary projects telemetry before emission and contains parser,
+router and closed-wire errors before Phoenix can capture a raw connection. The
+pinned Bandit 1.13.1 and ThousandIsland 1.6.0 runtime projections each adapt only
+their telemetry emitter. Upstream/package/per-file hashes, licenses and exact
+changes are in [Bandit provenance](../vendor/bandit.provenance.json) and
+[ThousandIsland provenance](../vendor/thousand_island.provenance.json). HTTP/1,
+HTTP/2, malformed/oversized body and exception fixtures preserve wire behavior
+while excluding raw connections, headers, bytes and errors. These adaptations
+complement the provider/Finch/BeamWeaver privacy seams and Logger filter.
+
+For later manual QA, use the persistent private environment and scoped bootstrap
+handoff described above. Keep capabilities out of URLs/logs and use header-capable
+fetch streaming. An unprovisioned provider returns bounded unavailable; setup is
+never implicit. A new frontend plan starts with the
+[v2 contract](ecommerce-integration-contract.md#v2-chat-http-contract), domain map
+and same-service owner intake. It owns admin CRUD/auth presentation, embedding,
+bubble/iframe design and adopting or retiring the frozen browser inputs.
 
 ## Recovery and infrastructure
 

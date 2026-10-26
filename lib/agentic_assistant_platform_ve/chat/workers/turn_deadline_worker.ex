@@ -1,7 +1,8 @@
 defmodule AgenticAssistantPlatformVe.Chat.Workers.TurnDeadlineWorker do
   @moduledoc "Generation-bound deadline settlement; an old watchdog cannot fail a retry."
   use Oban.Worker, queue: :chat, max_attempts: 1
-  alias AgenticAssistantPlatformVe.{Chat, Tenants}
+  import Ecto.Query
+  alias AgenticAssistantPlatformVe.{Chat, Repo, Tenants}
   alias AgenticAssistantPlatformVe.Chat.{Turn, TurnLifecycle}
 
   @impl Oban.Worker
@@ -15,7 +16,11 @@ defmodule AgenticAssistantPlatformVe.Chat.Workers.TurnDeadlineWorker do
     with tenant when not is_nil(tenant) <- Tenants.get_tenant(tenant_id),
          scope = Tenants.scope_for_tenant(tenant),
          %Turn{status: "running", attempt_generation: ^generation} = turn <-
-           Chat.get_turn(scope, turn_id) do
+           Repo.one(from(t in Turn, where: t.id == ^turn_id and t.tenant_id == ^scope.tenant_id),
+             log: false,
+             telemetry_event: nil,
+             timeout: 3_000
+           ) do
       if TurnLifecycle.deadline_due?(turn.deadline_at) do
         case TurnLifecycle.fail(scope, turn, :deadline_exceeded) do
           {:ok, failed} -> Chat.cancel_active(failed)

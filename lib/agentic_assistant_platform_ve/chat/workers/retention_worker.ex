@@ -4,6 +4,9 @@ defmodule AgenticAssistantPlatformVe.Chat.Workers.RetentionWorker do
   alias AgenticAssistantPlatformVe.Chat.Retention
 
   @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"tenant_id" => id}})
+      when not is_integer(id) or id <= 0, do: {:cancel, "invalid_scope"}
+
   def perform(%Oban.Job{args: args}) do
     opts =
       []
@@ -11,8 +14,27 @@ defmodule AgenticAssistantPlatformVe.Chat.Workers.RetentionWorker do
       |> maybe_put(:limit, args["limit"])
       |> Keyword.put(:dry_run, Map.get(args, "dry_run", false))
 
-    {:ok, _result} = Retention.run(opts)
-    :ok
+    {:ok, result} = Retention.run(opts)
+
+    if not opts[:dry_run] and Enum.any?(result, fn {_key, count} -> count > 0 end) do
+      args = Map.new(opts, fn {key, value} -> {Atom.to_string(key), value} end)
+
+      case args
+           |> new(
+             schedule_in: 1,
+             unique: [
+               period: 60,
+               keys: [:tenant_id],
+               states: [:available, :scheduled, :retryable]
+             ]
+           )
+           |> Oban.insert() do
+        {:ok, _} -> :ok
+        {:error, _} -> {:error, :enqueue_failed}
+      end
+    else
+      :ok
+    end
   end
 
   def enqueue(args \\ %{}) do

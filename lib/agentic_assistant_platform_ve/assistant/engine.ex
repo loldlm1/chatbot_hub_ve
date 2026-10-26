@@ -132,8 +132,9 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
 
   defp consume(stream, guard, opts) do
     result =
-      Enum.reduce_while(stream, {:ok, [], "", 0}, fn envelope,
-                                                     {:ok, chunks, pending, bytes} = acc ->
+      Enum.reduce_while(stream, {:ok, [], "", 0, %{}}, fn envelope,
+                                                          {:ok, chunks, pending, bytes, tools} =
+                                                            acc ->
         with :ok <- ExecutionGuard.check(guard) do
           case project(envelope) do
             {:delta, text} when is_binary(text) ->
@@ -141,17 +142,29 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
                 {ready, pending} = Redactor.stream_push(pending, text)
 
                 case emit_text(opts, ready) do
-                  :ok -> {:cont, {:ok, [ready | chunks], pending, bytes + byte_size(text)}}
+                  :ok -> {:cont, {:ok, [ready | chunks], pending, bytes + byte_size(text), tools}}
                   _ -> {:halt, {:error, :event_unavailable}}
                 end
               else
                 {:halt, {:error, :output_limit}}
               end
 
-            {:tool, name, phase} ->
-              case emit(opts, %{type: :tool_status, name: name, phase: phase}) do
-                :ok -> {:cont, acc}
+            {:tool_start, id, name} ->
+              case emit(opts, %{type: :tool_status, name: name, phase: :started}) do
+                :ok -> {:cont, {:ok, chunks, pending, bytes, Map.put(tools, id, name)}}
                 _ -> {:halt, {:error, :event_unavailable}}
+              end
+
+            {:tool_finish, id, phase} ->
+              case Map.pop(tools, id) do
+                {nil, _} ->
+                  {:cont, acc}
+
+                {name, remaining} ->
+                  case emit(opts, %{type: :tool_status, name: name, phase: phase}) do
+                    :ok -> {:cont, {:ok, chunks, pending, bytes, remaining}}
+                    _ -> {:halt, {:error, :event_unavailable}}
+                  end
               end
 
             {:error, type} ->
@@ -166,10 +179,10 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
       end)
 
     case result do
-      {:ok, [], "", _} ->
+      {:ok, [], "", _, _} ->
         {:error, :invalid_provider_response}
 
-      {:ok, chunks, pending, _} ->
+      {:ok, chunks, pending, _, _} ->
         {last, _} = Redactor.redact(pending)
 
         with :ok <- ExecutionGuard.check(guard), :ok <- emit_text(opts, last) do
@@ -190,8 +203,16 @@ defmodule AgenticAssistantPlatformVe.Assistant.Engine do
   # state, reasoning, tool input/output, provider metadata or Done.result.
   defp project(%Envelope{event: %Events.Token{text: text}}), do: {:delta, text}
 
-  defp project(%Envelope{event: %Events.ToolStart{tool_name: name}})
-       when name in ["search_products", "read_product_facts"], do: {:tool, name, :started}
+  defp project(%Envelope{event: %Events.ToolStart{tool_name: name, tool_call_id: id}})
+       when name in ["search_products", "read_product_facts"] and is_binary(id) and
+              byte_size(id) <= 256,
+       do: {:tool_start, id, name}
+
+  defp project(%Envelope{event: %Events.ToolFinish{tool_call_id: id}}),
+    do: {:tool_finish, id, :completed}
+
+  defp project(%Envelope{event: %Events.ToolError{tool_call_id: id}}),
+    do: {:tool_finish, id, :failed}
 
   defp project(%Envelope{event: %Events.Error{error: %Error{type: type}}}), do: {:error, type}
 

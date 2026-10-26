@@ -14,6 +14,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Session do
     field :public_id, :string
     field :status, :string, default: "active"
     field :origin, :string
+    field :capability_digest, :binary, redact: true
     field :anonymous_ref, :string
     field :metadata, :map, default: %{}
     field :last_seen_at, :utc_datetime
@@ -41,6 +42,7 @@ defmodule AgenticAssistantPlatformVe.Chat.Session do
       :public_id,
       :status,
       :origin,
+      :capability_digest,
       :anonymous_ref,
       :metadata,
       :last_seen_at,

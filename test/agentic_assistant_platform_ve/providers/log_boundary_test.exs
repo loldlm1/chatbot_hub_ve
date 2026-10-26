@@ -75,12 +75,20 @@ defmodule AgenticAssistantPlatformVe.Providers.LogBoundaryTest do
 
   test "a failing cancellation registrar closes its newly created stream process" do
     bypass = Bypass.open()
+    owner = self()
 
     Bypass.stub(bypass, "POST", "/v1/chat/completions", fn conn ->
-      sse(conn, [frame(%{"content" => "hello"}, "stop")])
-    end)
+      # Keep the deliberately aborted request alive until Bypass records its
+      # result; Cowboy otherwise shuts it down as soon as cancellation closes it.
+      Process.flag(:trap_exit, true)
+      send(owner, {:registrar_wire_entered, self()})
 
-    owner = self()
+      receive do
+        :release -> sse(conn, [frame(%{"content" => "hello"}, "stop")])
+      after
+        5_000 -> flunk("registrar fixture was not released")
+      end
+    end)
 
     register = fn _cancel ->
       {:links, links} = Process.info(self(), :links)
@@ -96,6 +104,8 @@ defmodule AgenticAssistantPlatformVe.Providers.LogBoundaryTest do
         end
       end
 
+      assert_receive {:registrar_wire_entered, handler}, 2_000
+      send(owner, {:registrar_wire, handler, Process.monitor(handler)})
       raise "synthetic registrar failure"
     end
 
@@ -111,6 +121,13 @@ defmodule AgenticAssistantPlatformVe.Providers.LogBoundaryTest do
     assert [%{event: %BeamWeaver.Stream.Events.Error{}}] = Enum.to_list(stream)
     assert_receive {:owned_stream, pid}
     refute Process.alive?(pid)
+    assert_receive {:registrar_wire, handler, monitor}
+
+    try do
+      refute_receive {:DOWN, ^monitor, :process, ^handler, _}, 100
+    after
+      send(handler, :release)
+    end
   end
 
   test "actual OTP termination reports are sanitized before structured and rendered handlers" do

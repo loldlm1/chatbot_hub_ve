@@ -55,6 +55,6 @@ defmodule AgenticAssistantPlatformVe.Chat.RetentionTest do
              Retention.run(now: cutoff, tenant_id: scope.tenant_id, dry_run: true)
 
     assert Repo.get(Message, message.id)
-    assert Chat.list_recent_messages(scope, session) |> length() == 1
+    assert Chat.list_recent_messages(scope, session) == []
   end
 end

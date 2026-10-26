@@ -9,7 +9,9 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilterTest do
           BeamWeaver.Core.ChatModel,
           Finch.HTTP2.Pool,
           Req.Finch,
-          Mint.HTTP2
+          Mint.HTTP2,
+          Bandit.Pipeline,
+          ThousandIsland.Handler
         ] do
       event = %{
         level: :warning,
@@ -44,6 +46,14 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilterTest do
           [
             error_info: {:error, :badarg, [{ReqLLM.StreamServer, :handle_call, 3, []}]},
             message: "private-event"
+          ],
+          [
+            error_info: {:error, "private-error", [{Bandit.HTTP2.Handler, :handle_data, 3, []}]},
+            messages: ["private-request"]
+          ],
+          [
+            initial_call: {ThousandIsland.Handler, :init, 1},
+            dictionary: ["private-response"]
           ]
         ] do
       event = %{

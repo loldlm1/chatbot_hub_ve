@@ -53,6 +53,34 @@ defmodule AgenticAssistantPlatformVe.Assistant.Audit do
     end
   end
 
+  @doc "Bounded 90-day safe-accounting pruning; no conversation-detail foreign key."
+  def prune(cutoff, opts \\ []) do
+    if Keyword.has_key?(opts, :tenant_id) and
+         not (is_integer(opts[:tenant_id]) and opts[:tenant_id] > 0) do
+      {:error, :invalid_scope}
+    else
+      query =
+        from(r in Run,
+          where: r.inserted_at < ^cutoff,
+          order_by: [asc: r.inserted_at, asc: r.id],
+          limit: 1000
+        )
+
+      query =
+        if is_integer(opts[:tenant_id]),
+          do: where(query, [r], r.tenant_id == ^opts[:tenant_id]),
+          else: query
+
+      if opts[:dry_run] do
+        {:ok, Repo.aggregate(query, :count, :id, @db)}
+      else
+        ids = Repo.all(select(query, [r], r.id), @db)
+        {count, _} = Repo.delete_all(from(r in Run, where: r.id in ^ids), @db)
+        {:ok, count}
+      end
+    end
+  end
+
   def get_request(%Scope{} = scope, id) do
     with {:ok, _} <- Tenants.ensure_active_scope(scope), do: fetch_request(scope, id, false)
   rescue

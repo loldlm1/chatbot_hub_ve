@@ -177,8 +177,8 @@ ID translation. Native SDK cards retain their quick-add/options behavior.
 The legacy `/widget/v1`, v1 widget/organization-widget and admin HTTP surfaces,
 LiveView sockets and generated browser asset serving are retired. No compatibility
 facade is provided. Frozen browser inputs remain disconnected for their owning
-frontend plan. New chat endpoints remain unavailable until their durable v2
-service and capability checks are implemented and verified.
+frontend plan. The v2 contract below is the browser integration boundary; it does
+not provide a replacement widget, admin presentation or general management API.
 
 The low-privilege widget key remains a scoped digest credential, separate from
 server integration/provider credentials. Tenant ownership and exact origin checks
@@ -196,18 +196,93 @@ public projections, routine logs or hosted traces. Provider connection status is
 closed metadata. Raw key disclosure remains limited to immediate scoped creation
 or rotation handoff; no redisplay or general transcript/attempt export is provided.
 
+## V2 chat HTTP contract
+
+All calls require `Authorization: Bearer <widget-key>` with `widget:chat` scope
+and an exact active configured `Origin`. Tenant identity comes from the digest
+key. JSON writes use `Content-Type: application/json`; bodies are capped at 16 KiB
+before parsing, including unsupported media types. Credentials and capabilities
+never belong in query strings. CORS negotiation grants no authority: configured
+actual origins can read auth denials, while successful calls still require the
+token tenant's own origin. Credentialed-cookie CORS is not enabled.
+
+| Method/path below `/api/v2/chat` | Body / result |
+| --- | --- |
+| `POST /conversations` | `{}` → `201`, `conversation` plus one-time `capability` |
+| `GET /conversations/:id` | `200`, `conversation` and at most 200 recent unexpired redacted `messages` |
+| `POST /conversations/:id/turns` | `{"input":"...","client_turn_id":"..."}` → `202`, `turn` |
+| `GET /conversations/:id/turns/:turn_id/events` | Fetch-compatible SSE; optional `cursor` and public `attempt` |
+| `POST /conversations/:id/turns/:turn_id/cancel` | `{}` → `200`, current `turn` |
+| `POST /conversations/:id/turns/:turn_id/retry` | `{"retry_key":"..."}` → `202`, idempotent attempt |
+
+After creation every call also sends `X-Conversation-Capability: <capability>`.
+Only its SHA-256 digest is stored. A shared widget key, public ID or another
+same-tenant conversation capability does not grant this conversation. Capabilities
+are not redisplayed or recoverable. Each conversation remains bound to its original
+exact origin even when the tenant allows another origin. Preflight permits the
+documented auth/content/capability/cursor/debug headers and GET/POST methods;
+unsupported headers or origins are denied.
+
+`conversation` contains `id`, `status`, `expires_at`, `version`. Messages contain
+`role`, `sequence`, `text`. Turns contain `id`, `status`, public `attempt`, immutable
+claim `generation`, bounded `error` and the relative `events` URL. Input is nonempty
+UTF-8, at most 1,500 characters/8,000 bytes. Client/retry keys are 8–160 ASCII
+letters, digits, `_` or `-`. Repeated client IDs return one accepted turn/job.
+Retry requires the latest eligible failed/cancelled turn and retains its original
+input. Public fields cannot invoke owner/setup, provider, quota/reset, tool-authority
+or private audit functions.
+
+SSE uses `Accept: text/event-stream`. Frames have `id`, `event`, JSON `data`;
+the DTO contains `id`, `type`, `turn_id`, `attempt`, `generation`, `payload`.
+The closed event vocabulary is `turn.started`, `text.delta`, `tool.started`,
+`tool.completed`, `turn.completed`, `turn.failed`, `turn.cancelled`. Delta payloads
+contain redacted `text`; tool payloads contain allowlisted `name` and status only.
+Completed payloads contain the accepted conversation version and up to five safe
+citations; failed/cancelled payloads contain a bounded reason. No hidden reasoning,
+tool arguments/results, provider body or credentials enter SSE.
+
+Reconnect with `Last-Event-ID` or `cursor` (not both), preferably also the expected
+public `attempt`. Start from zero; consume owned current-attempt events and
+deduplicate IDs. Reconnect may repeat a received ID but never creates a new answer
+or provider request. Expired history, foreign/unknown cursors and previous attempts
+return stable errors instead of regeneration. Subscription precedes catch-up and
+committed-row polling covers missed notifications. Heartbeat comments keep idle
+streams observable. Streams detach after 30 seconds; an independent lease also
+releases a blocked slow reader. Reconnection is normal. Disconnect leaves durable
+inference running; explicit cancel controls inference. Key/origin revocation or
+expired session access closes an open stream after revalidation. Admission is
+bounded per node to 100 subscribers globally and 10 per tenant, separately from
+inference admission.
+
+Errors are JSON `{"error":{"code":"..."}}`: `401 unauthorized/invalid_session`,
+`403 insufficient_scope/forbidden/tenant_inactive/origin_not_allowed`,
+`404 not_found`, `409 attempt_changed/not_retryable/stale_retry/attempt_limit`
+and stale-attempt/conversation conflicts, `410 session_expired/session_closed/
+expired_event_history`, `400 invalid_request/invalid_cursor` or input/idempotency
+validation, `413 request_too_large`, `429 rate_limited` with `Retry-After`, and
+bounded `503 provider_unavailable/unavailable` or `500 internal_error`. Handle
+errors before switching to SSE. Request/auth-failure and per-key/action limits
+apply; avoid unbounded reconnect loops. Responses use `Cache-Control: no-store`;
+exposed headers are request ID and retry hint. Provider/accounting status remains
+a privileged local/domain operation.
+
 ## Retention
 
 | Data | Limit |
 | --- | --- |
 | Redacted conversation messages and same-session summary | Conversation expiry, at most 7 days |
-| Durable SSE detail in the replacement transport | At most 7 days; transport implementation pending |
+| Durable SSE detail | Conversation expiry, at most 7 days |
 | Retrieval traces | 30 days |
 | Safe run/request metadata, usage events and integration events | 90 days |
 
-Conversation mutations already reject expired sessions. The durable transport
-sprint owns read-time expiry denial, detail pruning and verification that short
-retention does not cascade into 90-day safe accounting. Aggregates and action-audit
+Conversation reads/mutations/replay reject expired sessions before pruning.
+Scoped bounded pruning clears all summary fields and short-lived message/event
+detail under lifecycle locks, reconciling pending accounting before deleting turns.
+Dependent events drain within the event budget before user-message/turn deletion;
+scoped continuation jobs make progress without waiting for the next daily sweep.
+The lean session identity can remain for retained retrieval provenance. Run/request
+accounting has no conversation-detail FK and survives until its own 90-day prune.
+Malformed explicit tenant scope fails before worker/context pruning. Aggregates and action-audit
 policy remain separate. No permanent full transcripts, cross-session accepted
 memory or workflow snapshots remain in the active backend. Never log raw messages,
 prompts, credentials, provider/tool payloads or full request/response bodies.

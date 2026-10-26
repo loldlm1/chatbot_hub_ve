@@ -94,6 +94,9 @@ defmodule AgenticAssistantPlatformVe.Chat.TurnStore do
                 completed_at: nil,
                 cancel_requested_at: nil,
                 conversation_version: nil,
+                event_count: 0,
+                event_bytes: 0,
+                event_text_bytes: 0,
                 last_retry_key: retry_key,
                 metadata: %{
                   "retry_keys" =>

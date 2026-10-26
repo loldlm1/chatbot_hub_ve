@@ -6,8 +6,8 @@ Trusted tenant scope → durable Chat turn → singular `Assistant` → BeamWeav
 ReqLLM transport → one ready OpenAI connection → optional enabled OpenRouter fallback.
 Rails retains commerce truth; tools read derived tenant knowledge and current facts.
 No workflow builder, organization inference, AgentMemory, custom planner or alternate
-legacy response engine participates. The replacement chat HTTP surface remains
-unavailable until its durable transport and capability checks pass verification.
+legacy response engine participates. Thin v2 JSON/SSE adapters call the same service;
+capabilities authorize one conversation and never select a tenant or provider.
 
 `Chat.submit_turn` validates the active tenant, allowed exact origin and conversation,
 then reserves a user/reply sequence pair and inserts user message, turn and Oban job
@@ -21,8 +21,17 @@ turn advances an immutable attempt generation and records a deadline. Retry acce
 an explicit idempotency key only for the latest eligible failed/cancelled turn,
 without another user message. Prior retry keys remain idempotent; stale jobs,
 watchdogs and results cannot overwrite a newer generation. Ambiguous sends are
-never replayed automatically. Durable event recovery remains pending transport
-verification.
+never replayed automatically. Accepted deltas/tool status and one terminal event
+commit to the current attempt before notification. Late callbacks cannot append to
+an old generation. Reconnection reads these rows without executing the assistant.
+
+A periodic recovery worker runs independently of the inference queue. It excludes
+runnable queued jobs before selecting its bounded batch and rechecks lifecycle
+state under locks. Lost unsent work fails; a dispatched current run is ambiguous.
+Accounting-only repair settles older orphan attempts without changing a live retry
+or an existing terminal event. Cancellation committed immediately before a process
+crash therefore still converges to safe run/request outcomes. No recovery job
+replays possibly billed work. Explicit user retry is a new bounded attempt.
 
 ## Native engine and bounds
 

@@ -60,6 +60,8 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilter do
       "Elixir.Req",
       "Elixir.Finch",
       "Elixir.Mint",
+      "Elixir.Bandit",
+      "Elixir.ThousandIsland",
       "Elixir.AgenticAssistantPlatformVe.Assistant"
     ] or
       String.starts_with?(name, [
@@ -68,6 +70,8 @@ defmodule AgenticAssistantPlatformVe.Providers.LogFilter do
         "Elixir.Req.",
         "Elixir.Finch.",
         "Elixir.Mint.",
+        "Elixir.Bandit.",
+        "Elixir.ThousandIsland.",
         "Elixir.AgenticAssistantPlatformVe.Assistant."
       ])
   end

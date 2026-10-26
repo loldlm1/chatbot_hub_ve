@@ -1,15 +1,15 @@
 defmodule AgenticAssistantPlatformVe.Chat.Redactor do
   @email_regex ~r/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
   @phone_regex ~r/(?:\+?\d[\d\s().-]{7,}\d)/
-  @token_regex ~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}|aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+/i
+  @token_regex ~r/(?:Bearer\s+)[A-Za-z0-9._~+\/=-]{8,}|aapv_(?:wgt|int|adm)_[A-Za-z0-9_-]+|cvc_[A-Za-z0-9_-]{43}/i
   @secret_assignment_regex ~r/\b(password|secret|api[_-]?key|token)\s*[:=]\s*[^,\s]+/i
 
   def redact(content) when is_binary(content) do
     {content, redactions} =
       content
+      |> replace(:token, @token_regex, "[TOKEN]")
       |> replace(:email, @email_regex, "[EMAIL]")
       |> replace(:phone, @phone_regex, "[PHONE]")
-      |> replace(:token, @token_regex, "[TOKEN]")
       |> replace_secret_assignments()
 
     {content, %{"redactions" => redactions}}

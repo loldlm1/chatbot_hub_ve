@@ -212,16 +212,21 @@ defmodule AgenticAssistantPlatformVe.Usage do
   end
 
   def prune_events_before(cutoff, opts \\ []) do
-    query =
-      Event
-      |> where([event], event.occurred_at < ^cutoff)
-      |> maybe_scope_tenant(opts)
-
-    if Keyword.get(opts, :dry_run, false) do
-      {:ok, Repo.aggregate(query, :count, :id)}
+    if Keyword.has_key?(opts, :tenant_id) and
+         not (is_integer(opts[:tenant_id]) and opts[:tenant_id] > 0) do
+      {:error, :invalid_scope}
     else
-      {count, _rows} = Repo.delete_all(query)
-      {:ok, count}
+      query =
+        Event
+        |> where([event], event.occurred_at < ^cutoff)
+        |> maybe_scope_tenant(opts)
+
+      if Keyword.get(opts, :dry_run, false) do
+        {:ok, Repo.aggregate(query, :count, :id)}
+      else
+        {count, _rows} = Repo.delete_all(query)
+        {:ok, count}
+      end
     end
   end
 

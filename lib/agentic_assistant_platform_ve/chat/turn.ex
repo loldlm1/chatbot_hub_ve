@@ -19,6 +19,9 @@ defmodule AgenticAssistantPlatformVe.Chat.Turn do
     field :public_status, :string, default: "searching"
     field :retry_count, :integer, default: 0
     field :attempt_generation, :integer, default: 0
+    field :event_count, :integer, default: 0
+    field :event_bytes, :integer, default: 0
+    field :event_text_bytes, :integer, default: 0
     field :conversation_version, :integer
     field :cancel_requested_at, :utc_datetime
     field :last_retry_key, :string

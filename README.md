@@ -44,10 +44,12 @@ credential and performs no sync, embedding or provider request.
 - `POST /api/v1/storefront/search` retains its server integration token contract.
 - The three `/api/v1/integrations/catalog/*` callbacks retain their catalog-event
   token and timestamp/idempotency requirements.
+- `/api/v2/chat/conversations` provides capability-protected conversations,
+  idempotent turns, explicit cancel/retry and replayable SSE. See the
+  [chat contract](docs/ecommerce-integration-contract.md#v2-chat-http-contract).
 
 The old `/admin`, `/widget/v1`, v1 widget/organization-widget endpoints, LiveView
-sockets and static browser serving are retired. The new chat contract is not
-exposed yet. Chat domain operations now use one BeamWeaver engine, encrypted
+sockets and static browser serving are retired. Chat uses one BeamWeaver engine, encrypted
 scoped provider connections and native same-conversation summarization. Old
 workflow, organization chat, AgentMemory and custom LLM routing are retired;
 historical migrations converge to the lean schema through terminal cleanup.
