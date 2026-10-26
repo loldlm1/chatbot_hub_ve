@@ -7,6 +7,15 @@
   Next owns the public storefront. See [architecture](docs/architecture.md).
 - Inspect manifests/lockfiles, config, relevant contexts/routes/source/tests and
   `git status --short` before edits. Explicit user scope and host precedence apply.
+- Before creating a branch/worktree or starting/resuming implementation, fetch
+  `origin` and verify that current `origin/main` is an ancestor of the working
+  branch with `git merge-base --is-ancestor origin/main HEAD`. Create new branches
+  from freshly fetched `origin/main`; synchronize existing branches and validate
+  the result before implementation. Record the compared SHAs and repeat this
+  check before publication. Preserve uncommitted work and both histories; resolve
+  incompatible behavior through an explicit user decision, never a blanket
+  ours/theirs choice, destructive reset or force push. Synchronization does not
+  independently authorize publication or expand the accepted scope.
 - Main owns decisions, configuration, engine/browser/state, integration and release
   writes. During authorized execution only the assigned frontend may edit exact UI
   source/assets/tests; planning and other helpers remain read-only. Two helpers
