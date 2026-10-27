@@ -12,10 +12,17 @@ try {
   if (result.status !== 0) throw new Error('Native TypeScript build failed');
   await mkdir(output, { recursive: true });
   await cp(join(temporary, 'owner.js'), join(output, 'owner.js'));
+  await cp(join(temporary, 'owner_assistant.js'), join(output, 'owner_assistant.js'));
+  const widget = join(output, 'widget/v2');
+  await mkdir(widget, { recursive: true });
+  for (const name of ['index', 'view', 'state', 'types', 'transport', 'public_transport', 'owner_transport', 'placement', 'locales']) {
+    await cp(join(temporary, 'widget', `${name}.js`), join(widget, `${name}.js`));
+  }
+  await cp(join(root, 'css/widget.css'), join(widget, 'widget.css'));
   await cp(join(root, 'css/tokens.css'), join(output, 'tokens.css'));
   await cp(join(root, 'css/owner.css'), join(output, 'owner.css'));
-  await writeFile(join(output, 'build.json'), JSON.stringify({ format: 1, entries: ['owner.js', 'owner.css', 'tokens.css'] }) + '\n');
-  console.log('Built owner browser assets');
+  await writeFile(join(output, 'build.json'), JSON.stringify({ format: 1, entries: ['owner.js', 'owner_assistant.js', 'owner.css', 'tokens.css', 'widget/v2/index.js'] }) + '\n');
+  console.log('Built owner and shared widget browser assets');
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

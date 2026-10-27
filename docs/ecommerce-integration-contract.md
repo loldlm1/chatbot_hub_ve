@@ -252,6 +252,44 @@ currency/quota is unavailable. Status reads do not dispatch work. Commerce/provi
 credentials, OAuth import, operational recovery and owner provisioning remain
 private native operations.
 
+## Shared v2 widget and private owner preview
+
+`/assets/widget/v2/index.js` exports a native ESM mount API. Its modules and CSS
+alone allow anonymous cross-origin static reads (`Access-Control-Allow-Origin: *`,
+revalidation caching); owner assets and APIs do not inherit this policy. The shared
+view mounts in a ShadowRoot inside the real host document, preserving that
+document’s actual Origin. Shadow DOM separates styles, not host-script authority.
+Public requests omit cookies and retain the widget key/capability only in memory.
+Host configuration changes require destroy/remount; placement consumes explicit
+insets/dialog visibility, never page scraping or history interception.
+
+Opening/closing preserves a mounted conversation; closing detaches readers without
+cancelling inference. Stop and Retry are explicit. Reload clears client state. A persisted browser cache navigation retains a closed, detached mount; returning Back requires an explicit reopen and never submits inference. Pending mutations are aborted and reconciled explicitly when uncertain.
+Replay reconnects with the same attempt and exact decimal SSE cursor string, never
+submits another turn. A lost send remains uncertain until explicit reconciliation
+using its original client ID. Bounded reconnect/error recovery cannot generate a
+replacement request silently. Text is rendered as text; closed product cards are
+navigation only, preserving null, zero and false facts.
+
+Private owner preview uses `/owner/stores/:tenant_public_id/preview/conversations`
+and corresponding conversation/turn/events/cancel/retry suffixes. Create returns
+the public conversation DTO without a capability. One encrypted HttpOnly cookie
+slot holds only tenant ID, conversation ID and capability; no transcript. Each
+operation reloads the DB owner session, active owner/tenant, selected binding and
+native capability authorization against the explicitly registered configured
+dashboard Origin. Writes additionally require exact Origin and CSRF. Caller IDs
+and shopper capabilities cannot create an owner binding. Preview errors remain
+closed JSON, including SSE authentication failures.
+
+The single slot can be overwritten by another tab, including out-of-order replies.
+Route/slot mismatch returns `409 preview_changed` and requires explicit recreation.
+A slot replacement does not revoke an older valid encrypted cookie or change an
+open stream’s initial cookie snapshot. Store navigation clears the mismatched
+local slot and client mount; logout revokes the real DB owner token. Shared stream
+admission, replay, 29-second graceful EOF and independent 30-second lease apply to
+both adapters; every replay page rechecks the appropriate authority. Detachment
+does not cancel a previously accepted durable turn.
+
 ## V2 chat HTTP contract
 
 All calls require `Authorization: Bearer <widget-key>` with `widget:chat` scope

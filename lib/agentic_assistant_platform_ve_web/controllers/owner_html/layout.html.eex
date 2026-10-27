@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/assets/tokens.css">
     <link rel="stylesheet" href="/assets/owner.css">
     <script type="module" src="/assets/owner.js"></script>
+    <%= if @owner_signed_in && @active_tab == :assistant do %><script type="module" src="/assets/owner_assistant.js"></script><% end %>
   </head>
   <body>
     <a class="owner-skip-link" href="#owner-main">Skip to content</a>
@@ -52,7 +53,7 @@
           <p class="owner-workspace__id"><%= @store.public_id %></p>
           <nav class="owner-tabs" aria-label="Store workspace">
             <a class="owner-tab" href="<%= store_path(@store) %>/setup" aria-current="<%= if @active_tab == :setup, do: "page", else: "false" %>">Setup</a>
-            <span class="owner-tab owner-tab--disabled" aria-disabled="true">Assistant<span class="owner-sr-only"> — preview unavailable</span></span>
+            <a class="owner-tab" href="<%= store_path(@store) %>/assistant" aria-current="<%= if @active_tab == :assistant, do: "page", else: "false" %>">Assistant</a>
             <a class="owner-tab" href="<%= store_path(@store) %>/activity" aria-current="<%= if @active_tab == :activity, do: "page", else: "false" %>">Activity</a>
           </nav>
         </div>

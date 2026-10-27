@@ -57,6 +57,16 @@ Application.put_env(
   rag |> Keyword.put(:embedding_provider, :local) |> Keyword.put(:bumblebee, bumblebee)
 )
 
+# This standalone fixture commits into its disposable database. Sandbox ownership
+# would pin checkouts to long-lived HTTP processes and starve subsequent streams.
+# ExUnit still uses its unchanged Sandbox configuration and isolation.
+Application.put_env(
+  :agentic_assistant_platform_ve,
+  AgenticAssistantPlatformVe.Repo,
+  Application.get_env(:agentic_assistant_platform_ve, AgenticAssistantPlatformVe.Repo)
+  |> Keyword.put(:pool, DBConnection.ConnectionPool)
+)
+
 {:ok, _} = Application.ensure_all_started(:logger)
 Logger.configure(level: :warning)
 {:ok, _} = Application.ensure_all_started(:agentic_assistant_platform_ve)
@@ -66,8 +76,6 @@ receive do
 after
   0 -> :ok
 end
-
-Ecto.Adapters.SQL.Sandbox.mode(AgenticAssistantPlatformVe.Repo, :auto)
 
 alias AgenticAssistantPlatformVe.{Accounts, Tenants}
 unique = :crypto.strong_rand_bytes(6) |> Base.url_encode64(padding: false)
@@ -129,6 +137,14 @@ fixture = %{
 }
 
 fixture = Map.merge(fixture, extra)
+
+fixture =
+  if System.get_env("OWNER_WIDGET_QA_CHAT_FIXTURES") == "1" do
+    Code.require_file("owner_widget_chat_fixture.exs", __DIR__)
+    Map.merge(fixture, OwnerWidgetChatFixture.start(tenant, origin))
+  else
+    fixture
+  end
 
 {:ok, file} = File.open(path, [:write, :exclusive, :binary])
 :ok = File.chmod(path, 0o600)

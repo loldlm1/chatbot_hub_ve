@@ -7,7 +7,7 @@ remain in this repository.
 ## Local setup
 
 Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP
-28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node 24.16 builds the native owner browser assets; the public assistant API remains JSON/SSE.
+28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node 24.16 builds the native owner and shared widget assets; the public assistant API remains JSON/SSE.
 
 Select an absent owned development database through private `PGDATABASE` (plus
 `PGHOST`/`PGUSER`/`PGPASSWORD` when needed), then run:
@@ -42,7 +42,7 @@ credential and performs no sync, embedding or provider request.
 Build the native browser assets with `npm --prefix assets ci --ignore-scripts`
 and `npm --prefix assets run build`, then start `mix phx.server` and open
 `/owner/login`. Existing active platform owners can sign in, create/search stores
-and open each store’s Setup and Activity workspace. Setup covers display metadata,
+and open each store’s Setup, Assistant and Activity workspace. Setup covers display metadata,
 bounded store expertise, optional organization grouping, exact origins and
 purpose-specific keys. Activity shows safe audit/count summaries and nullable
 request receipts; it never exposes customer conversations. Owners are provisioned privately through `Accounts`; there is no
@@ -59,6 +59,18 @@ handoff before leaving; it cannot be recovered. Rotation keeps the previous key
 valid until you explicitly revoke it. If the response is lost, refresh the key
 list, revoke any uncertain key and issue a new one; never retry automatically.
 
+Assistant uses the shared v2 chat presentation through protected owner routes.
+Register the dashboard’s configured exact origin in Setup, then explicitly start
+a preview and send a message. The conversation capability stays inside the
+encrypted HttpOnly session, never in JavaScript. Testing uses the normal configured
+provider and can incur cost; page navigation performs no inference.
+
+The secret-free native module is `/assets/widget/v2/index.js`; its exported mount
+API uses Shadow DOM in the actual storefront document. Public transports keep
+only a low-privilege widget key and conversation capability in memory. Close
+detaches; Stop explicitly cancels. Reload starts fresh and replay never sends a
+second inference request. See the [widget contract](docs/ecommerce-integration-contract.md#shared-v2-widget-and-private-owner-preview).
+
 ## Available backend surfaces
 
 - `GET /up` and `GET /api/v1/status` are health endpoints.
@@ -70,7 +82,7 @@ list, revoke any uncertain key and issue a new one; never retry automatically.
   [chat contract](docs/ecommerce-integration-contract.md#v2-chat-http-contract).
 
 The old `/admin`, `/widget/v1`, v1 widget/organization-widget endpoints, LiveView
-sockets and legacy browser bundles are retired. Only the new allowlisted owner assets are served. Chat uses one BeamWeaver engine, encrypted
+sockets and legacy browser bundles are retired. Only allowlisted owner and v2 widget assets are served. Chat uses one BeamWeaver engine, encrypted
 scoped provider connections and native same-conversation summarization. Old
 workflow, organization chat, AgentMemory and custom LLM routing are retired;
 historical migrations converge to the lean schema through terminal cleanup.

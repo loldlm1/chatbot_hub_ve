@@ -136,8 +136,8 @@
   grant scope, tool authority, approvals or provider access. Same-conversation
   summaries are untrusted context and expire with their conversation; no cross-session memory.
 - Legacy admin, v1 widget/organization-widget routes, LiveView sockets and legacy browser
-  bundles remain retired. Only explicitly allowlisted new owner assets are served. Preserve frozen browser source/package/QA inputs for
-  their owning frontend plan; see the operations inventory. The v2 chat HTTP contract uses digest-derived tenant scope, exact origins and
+  bundles remain retired. Only explicitly allowlisted new owner and v2 widget assets are served. Remaining frozen browser QA/vendor inputs await
+  their owning frontend scope; see the operations inventory. The v2 chat HTTP contract uses digest-derived tenant scope, exact origins and
   a separate per-conversation capability. Durable replay never starts inference.
   Parent/browser context cannot grant private scope or provider authority.
 - Use native Phoenix JSON controllers/routes and existing contexts; the accepted owner dashboard adds native escaped HTML controllers, encrypted sessions and bounded adapters. No inline scripts, LiveView, React/Vite or new JavaScript runtime/bundler dependencies in Phoenix. The accepted shared widget uses the existing native TypeScript toolchain.

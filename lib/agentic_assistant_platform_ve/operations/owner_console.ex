@@ -66,6 +66,13 @@ defmodule AgenticAssistantPlatformVe.Operations.OwnerConsole do
     with {:ok, _owner, tenant} <- authority(owner_id, public_id), do: {:ok, store_dto(tenant)}
   end
 
+  @doc "Internal preview authority; never serialize its owner or scope."
+  def preview_scope(owner_id, public_id) do
+    with {:ok, owner, tenant} <- authority(owner_id, public_id),
+         {:ok, scope} <- Tenants.ensure_active_scope(Tenants.scope_for_tenant(tenant)),
+         do: {:ok, owner, scope}
+  end
+
   def setup(owner_id, public_id, params \\ %{}) do
     with {:ok, _owner, tenant} <- authority(owner_id, public_id),
          :ok <- fields(params, ~w(keys_cursor origins_cursor)),

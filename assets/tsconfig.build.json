@@ -7,5 +7,5 @@
     "sourceMap": false,
     "declaration": false
   },
-  "include": ["js/owner.ts"]
+  "include": ["js/owner.ts", "js/owner_assistant.ts", "js/widget/**/*.ts"]
 }

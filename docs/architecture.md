@@ -65,7 +65,7 @@ See [execution and context](workflows.md).
 The backend currently serves health/status, scoped storefront search and catalog
 callbacks. Legacy admin/v1 widget controllers, views, LiveView sockets and browser
 bundles remain retired. `/owner/login` → `/owner/stores` →
-`/owner/stores/:tenant_public_id/{setup,activity}` uses isolated encrypted owner
+`/owner/stores/:tenant_public_id/{setup,assistant,activity}` uses isolated encrypted owner
 sessions and an explicit static asset allowlist. `Operations.OwnerConsole`
 reauthorizes global owners and selected stores, serializes active-store mutations
 with safe audit writes, and projects closed presentation data. Activity scopes both
@@ -76,6 +76,13 @@ widget-key scope, exact origins and a per-conversation capability. Redacted even
 commit before content-free notification; subscribers catch up from owned durable
 rows. Reconnect never regenerates an answer. No request falls back to a canned or
 legacy widget response.
+
+The native v2 widget mounts a shared Shadow DOM presentation in the actual host
+document. Public and protected owner transports have separate credential paths;
+the owner capability stays inside one encrypted HttpOnly cookie slot. Shared
+`ChatStream` mechanics preserve admission, replay and lease limits with fresh
+adapter-specific authorization on each page. Host adapters own explicit placement
+and teardown. Production merchant authority remains a later backend contract.
 
 Next still calls Phoenix search server-side. Custom `spree_product_<integer>`
 citation IDs remain distinct from native Store API v3 product/variant IDs.
@@ -88,7 +95,7 @@ in explicit FK order without CASCADE and restores mandatory tenant ownership on
 Chat and retrieval traces. It refuses organization-owned retained rows. Bootstrap
 uses a fresh owned target, preserving the matched pre-conversion DB for rollback.
 
-Frozen browser inputs are disconnected, listed exactly in
+Remaining frozen browser inputs are disconnected, listed exactly in
 [operations](operations.md#disconnected-frontend-inputs). They remain for the
 future frontend owner; their preservation is not a claim that the removed
 LiveView dependencies or old endpoints still support those bundles/tests.

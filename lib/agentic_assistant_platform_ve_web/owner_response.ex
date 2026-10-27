@@ -2,7 +2,11 @@ defmodule AgenticAssistantPlatformVeWeb.OwnerResponse do
   @moduledoc "Closed owner browser and private JSON denials."
   import Plug.Conn
 
-  def json_request?(conn), do: get_req_header(conn, "accept") == ["application/json"]
+  def json_request?(conn),
+    do:
+      get_req_header(conn, "accept") == ["application/json"] or
+        (String.starts_with?(conn.request_path, "/owner/stores/") and
+           String.contains?(conn.request_path, "/preview/conversations"))
 
   def error(conn, reason) do
     {status, code} = failure(reason)

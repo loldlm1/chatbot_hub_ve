@@ -3,6 +3,7 @@ defmodule AgenticAssistantPlatformVeWeb.RequestPipeline do
   use Plug.Builder
   plug Plug.RequestId
   plug AgenticAssistantPlatformVeWeb.Plugs.DebugSession
+  plug AgenticAssistantPlatformVeWeb.Plugs.WidgetAssets
   plug AgenticAssistantPlatformVeWeb.Plugs.OwnerAssets
   plug :parse
   plug Plug.Head

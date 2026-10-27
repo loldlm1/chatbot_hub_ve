@@ -16,7 +16,11 @@ runs one turn at a time; other conversations can proceed under admission limits.
 `Chat.submit_owner_turn(active_owner, scope, session_id, origin, client_turn_id, input)`
 reloads active owner authority before using the same service and returns the durable
 accepted turn/job result. The caller supplies freshly authorized tenant scope.
-No management HTTP endpoint or separate privileged inference engine is introduced.
+Protected owner preview routes bind only the conversation issued into that
+owner’s encrypted cookie slot. `ChatStream` shares subscriber admission, durable
+catch-up, leases and cleanup across public and owner adapters; each supplies its
+own fresh authorization callback before every replay page. Preview reads and
+reconnects do not enter the assistant engine.
 
 The worker reconstructs trusted tenant scope from persisted identity. Claiming a
 turn advances an immutable attempt generation and records a deadline. Retry accepts
@@ -116,7 +120,7 @@ Privileged local inspection can call `Providers.list(scope)` for safe connection
 projections and `Assistant.Audit.get_request(scope, request_id)` for an owned
 accounting receipt. `mix assistant.status --tenant-public-id <public-id>` reports
 connections and quota capability, without inference or refresh; it is not a run list.
-A future owner interface must authorize the owner and tenant before these reads.
+The owner interface authorizes the owner and selected tenant before these reads.
 For a turn's bounded request list, join `Assistant.RunRequest` to `Assistant.Run`
 on `run_id`, filter both `tenant_id` values to `scope.tenant_id` and the run's
 `turn_public_id` to the owned turn's public ID, order and limit the result. Project only IDs,

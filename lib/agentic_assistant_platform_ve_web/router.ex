@@ -10,6 +10,12 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     plug :put_secure_browser_headers, %{
       "content-security-policy" => AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser.csp()
     }
+  end
+
+  pipeline :owner_session do
+    plug :put_secure_browser_headers, %{
+      "content-security-policy" => AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser.csp()
+    }
 
     plug AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser
   end
@@ -23,20 +29,20 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
   end
 
   scope "/owner", AgenticAssistantPlatformVeWeb.Owner do
-    pipe_through :owner_browser
+    pipe_through [:owner_browser, :owner_session]
     get "/login", SessionController, :new
     post "/login", SessionController, :create
   end
 
   scope "/owner", AgenticAssistantPlatformVeWeb.Owner do
-    pipe_through [:owner_browser, :owner_authenticated]
+    pipe_through [:owner_browser, :owner_session, :owner_authenticated]
     post "/logout", SessionController, :delete
     get "/stores", StoresController, :index
     post "/stores", StoresController, :create
   end
 
   scope "/owner/stores/:tenant_public_id", AgenticAssistantPlatformVeWeb.Owner do
-    pipe_through [:owner_browser, :owner_authenticated, :owner_store]
+    pipe_through [:owner_browser, :owner_session, :owner_authenticated, :owner_store]
     get "/setup", SetupController, :show
     post "/setup/metadata", SetupController, :metadata
     post "/setup/profile", SetupController, :profile
@@ -45,9 +51,20 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
     post "/setup/origins", SetupController, :origins
     post "/setup/origins/:origin_id/disable", SetupController, :disable_origin
     get "/activity", ActivityController, :show
+    get "/assistant", AssistantController, :show
     post "/keys", KeyController, :create
     post "/keys/:key_id/rotate", KeyController, :rotate
     post "/keys/:key_id/revoke", KeyController, :revoke
+  end
+
+  scope "/owner/stores/:tenant_public_id/preview", AgenticAssistantPlatformVeWeb.Owner do
+    pipe_through [:owner_session, :owner_authenticated, :owner_store]
+    post "/conversations", PreviewController, :create
+    get "/conversations/:conversation_id", PreviewController, :show
+    post "/conversations/:conversation_id/turns", PreviewController, :send_turn
+    post "/conversations/:conversation_id/turns/:turn_id/cancel", PreviewController, :cancel
+    post "/conversations/:conversation_id/turns/:turn_id/retry", PreviewController, :retry
+    get "/conversations/:conversation_id/turns/:turn_id/events", PreviewEventController, :index
   end
 
   pipeline :chat do

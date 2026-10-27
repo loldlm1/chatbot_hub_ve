@@ -32,7 +32,7 @@ Development `PGDATABASE` does not select test DB. Supply PG credentials privatel
 
 The backend serves only the accepted new owner asset allowlist; build it with the native TypeScript script before browser QA. Retired widget/admin
 route tests are removed; retained account/token/audit/search/callback tests stay.
-Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention.
+Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention. Run native loopback widget browser/capture fixtures separately from heavy checks; their five-second offline execution budget stays bounded.
 
 The commerce HTTP client explicitly disables redirects and library retries, so an
 upstream redirect cannot forward credentials/content to another path. Bypass uses
@@ -74,6 +74,31 @@ port must be free; never reuse or stop an unknown listener. Recording is off;
 main captures deliberate safe images outside Git and validates keyboard/focus
 separately. Stop only the owned launcher when finished. Preserve unknown/user
 resources and revoke only the owned synthetic sessions/keys during closeout.
+
+For deterministic shared-widget/owner Assistant QA, additionally select
+`OWNER_WIDGET_QA_CHAT_FIXTURES=1` in an owned `_frontend_browser_...` test partition.
+The standalone launcher uses a regular connection pool against its disposable committed database; ExUnit keeps its independent Sandbox isolation. Sandbox automatic ownership would retain connections in long-lived HTTP processes and exhaust the fixture pool.
+The launcher starts the test-only `owner_widget_chat_fixture.exs` runner for its
+synthetic tenant, with native queues manual. It uses the actual `Chat.run_turn`
+engine, catalog search tool, accounting and durable events with a supervised
+loopback-only HTTP provider fixture and a closed trusted resolver. It cannot use
+real credentials, external providers, paid models or external commerce endpoints.
+The private fixture includes a narrowly scoped public widget key/module/API URL
+for the Next host; explicit local origins are `http://localhost:3001` and
+`http://localhost:5173`. A separate ephemeral loopback origin exercises public
+module/API CORS from a real host document. Its `/counts` endpoint reports only the
+synthetic loopback request count. Simulated answers establish local integration,
+not provider or semantic quality.
+Use `widget-v2.spec.ts owner-assistant.spec.ts` for that slice. The key lifecycle
+browser suite replaces handoff values with noncredential markers before browser
+delivery, because Playwright failure snapshots can otherwise capture textareas.
+
+Normal owner Assistant testing requires an explicitly allowed dashboard origin
+matching the configured endpoint URL. Start creates a new private preview; Send
+is the explicit potentially billable action. There is no auto-provider setup.
+Single-cookie-slot conflicts return `preview_changed`; recreate explicitly.
+Logout revokes the DB owner session and closes existing streams on revalidation.
+Cookie-slot replacement alone is not server revocation of an older cookie.
 
 Owner login failures are generic and rate-limited; every request reloads current
 owner authority. Logout and owner switching revoke the old DB token. Owner
@@ -355,8 +380,7 @@ rollback are a matched pair; the terminal cleanup deliberately has no down rebui
 
 ## Disconnected frontend inputs
 
-The following historical inputs remain disconnected from the current browser build and QA. Shared `assets/package*.json` and `.qa/web/package*.json` now support the new native assets and isolated owner/widget suite; retired command aliases are removed. The unused first-party `app.js` and `app.css` were retired after their only remaining consumers were confirmed to be disconnected legacy QA. Their frontend exit condition is an authorized
-frontend plan that adopts the verified v2 contract or deliberately retires them.
+The following historical inputs remain disconnected from the current browser build and QA. Shared `assets/package*.json` and `.qa/web/package*.json` now support the new native assets and isolated owner/widget suite; retired command aliases are removed. The unused first-party `app.js` and `app.css` were retired after their only remaining consumers were confirmed to be disconnected legacy QA. The current build adopts widget.css and tsconfig.json; they are active inputs.
 They retain historical references to removed LiveView/HTML packages/endpoints;
 no current build/test compatibility is promised.
 
@@ -379,30 +403,13 @@ no current build/test compatibility is promised.
 .qa/web/tests/admin-staging-correlation.spec.mjs
 .qa/web/tests/admin-tenant-expertise.spec.mjs
 .qa/web/tests/admin-workflow-simulation.spec.mjs
-.qa/web/tests/organization-widget.spec.mjs
-.qa/web/tests/phase-56-organization-rag.spec.mjs
-.qa/web/tests/phase-56-widget-rag.spec.mjs
-.qa/web/tests/staging-widget.spec.mjs
-.qa/web/tests/widget-live-workflow.spec.ts
-.qa/web/tests/widget-retry-state.spec.ts
-.qa/web/tests/widget-sprint-7.spec.ts
-.qa/web/tests/widget-tool-activity.spec.mjs
-assets/css/widget.css
-assets/js/widget_frame.ts
-assets/js/widget_frame/dom.ts
-assets/js/widget_frame/errors.ts
-assets/js/widget_frame/retry_state.ts
-assets/js/widget_frame/storage.ts
-assets/js/widget_frame/types.ts
-assets/js/widget_loader.ts
-assets/js/widget_loader/protocol.ts
-assets/js/widget_loader/types.ts
-assets/tsconfig.json
 assets/vendor/daisyui-theme.js
 assets/vendor/daisyui.js
 assets/vendor/heroicons.js
 assets/vendor/topbar.js
 ```
+
+The shared-widget sprint retired the v1 iframe/frame-loader source and its eight disconnected widget suites after consumer searches. New native/browser tests cover exact-Origin capability isolation, safe five-card rendering, SSE/cursor/generation recovery, idempotent reconciliation, cancellation/retry, tool status and placement. Organization chat, workflow trails, persistent history and staging deployment assertions remain retired; retained backend surface tests still require old routes/assets to return 404.
 
 The Setup/Activity sprint retired the legacy economics scenario calculator, broad organization admin suite and their phase-54 launcher. Native owner tests now cover exact receipts, tenant isolation, assign-once grouping, expertise, origins and key lifecycle; obsolete shared-organization execution and scenario forecasts remain outside the supported interface.
 

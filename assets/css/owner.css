@@ -2,6 +2,22 @@
   box-sizing: border-box;
 }
 
+/* Shared assistant preview in the owner workspace. */
+.owner-assistant-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.5rem; }
+.owner-assistant-heading > div { max-width: 42rem; }
+.owner-assistant-heading .owner-button { flex: none; }
+.owner-assistant-layout { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; align-items: start; gap: 2rem; }
+.owner-assistant-preview { min-width: 0; }
+.owner-assistant-guide { padding-block: 0.5rem; color: var(--owner-muted); font-size: 0.875rem; }
+.owner-assistant-guide h2 { margin-bottom: 1rem; color: var(--owner-ink); font-size: 1rem; }
+.owner-assistant-guide h3 { margin: 1.75rem 0 0.625rem; color: var(--owner-ink); font-size: 0.875rem; }
+.owner-assistant-guide p + p, .owner-assistant-guide .owner-status + p { margin-top: 0.875rem; }
+.owner-assistant-guide ul { margin: 0 0 1.5rem; padding-left: 1.125rem; }
+.owner-assistant-guide li + li { margin-top: 0.5rem; }
+.owner-assistant-guide .owner-text-link { display: inline-flex; min-height: 2.75rem; align-items: center; margin-top: 0.75rem; }
+@media (max-width: 60rem) { .owner-assistant-layout { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; } .owner-assistant-guide { max-width: 42rem; } }
+@media (max-width: 40rem) { .owner-assistant-heading { flex-direction: column; gap: 1rem; } .owner-assistant-heading .owner-button { width: 100%; } }
+
 html {
   min-width: 20rem;
   min-height: 100%;

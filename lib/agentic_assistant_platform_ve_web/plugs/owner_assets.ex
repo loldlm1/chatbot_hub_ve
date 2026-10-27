@@ -7,7 +7,7 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.OwnerAssets do
       Plug.Static.init(
         at: "/assets",
         from: {:agentic_assistant_platform_ve, "priv/static/assets"},
-        only: ~w(owner.js owner.css tokens.css),
+        only: ~w(owner.js owner_assistant.js owner.css tokens.css),
         headers: [{"x-content-type-options", "nosniff"}],
         cache_control_for_etags: "public, max-age=0, must-revalidate"
       )
