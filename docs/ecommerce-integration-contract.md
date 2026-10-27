@@ -5,11 +5,39 @@
 The integration is read-only. Rails owns catalog/stock/price/policies and native
 commerce. Phoenix owns derived catalog/search/chat; Next owns presentation.
 Current custom contract: `2026-05-07`, namespace
-`/agentic-assistant-platform/v1`. Spree 6 Store API v3 / SDK 2 rc4 is a separate
+`/agentic-assistant-platform/v1`. Spree 6.0.0.rc6 Store API v3 / Store SDK 2.0.0-rc.5 is a separate
 Next commerce interface; do not rename the custom v1 namespace to v3.
 
 No cart, checkout, order, product mutation, reservation, payment quote or support
 handoff is authorized by this contract. Those need a new version/security plan.
+
+## Verified rc6 headless pair (2026-10-26)
+
+Rails `339fddc1f11d6dfa6daed480a3f0423ad2a7ba6f` and Next
+`8d2c7b9cb04e137fe9a4b5ab0af86a953ecd80a0` were checked against the current
+headless backend. The focused seven-file offline suite passed 45 tests. A separate
+owned loopback run passed 52 checks through real Rails/Phoenix HTTP and contexts:
+
+- Health/profile, catalog list/detail, policies and live facts retained
+  `2026-05-07`, opaque IDs, exact decimal strings, null prices and explicit false/
+  integer-zero stock facts. Persisted catalog prices remained exact Decimals.
+- Full sync and the native sync worker completed. Native lexical chunks reached
+  scoped search; valid zero results stayed empty, caller tenant parameters granted
+  no scope, foreign data stayed isolated and public responses capped cards at 5.
+- The real Rails catalog client delivered updated/deleted events. Accepted events
+  were processed; update refetched changed title/price/checksum and refreshed a
+  warmed search, duplicate delivery retained its receipt without another job, and
+  deletion removed the product and chunks from warmed search. Foreign data survived.
+- Invalid keys returned 401, wrong scopes 403 and an unmapped source store 422.
+  Health/status remained available; retired admin/widget routes returned 404.
+  No provider connection, assistant run or chat turn was created. Query embeddings
+  and live inference were not invoked; no frontend or staff bubble was built.
+
+The private recipe and recovery limits are in
+[operations](operations.md#rc6-headless-compatibility-rehearsal). These are local,
+synthetic checks, not live-provider, staging, production or future staff-frontend
+acceptance. Rails MCP/delegation remains a separate retained server boundary;
+public v2 chat credentials never substitute for a staff OAuth grant.
 
 ## Credentials and scope
 
