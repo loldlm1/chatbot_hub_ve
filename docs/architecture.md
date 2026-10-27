@@ -84,6 +84,14 @@ the owner capability stays inside one encrypted HttpOnly cookie slot. Shared
 adapter-specific authorization on each page. Host adapters own explicit placement
 and teardown. Production merchant authority remains a later backend contract.
 
+Next's persistent root adapter uses the shared Spanish shopper presentation,
+server-derived runtime configuration and explicit cart/zoom/purchase-rail hooks.
+Its public key enters browser memory through a closed runtime action, outside
+serialized page props and static output. Reload creates fresh client state.
+Spree's native plugin route supplies an opt-in loopback DEV simulation under its
+existing integration-manager permission intersection. It has no live transport
+or production registration. See the [merchant backend handoff](ecommerce-integration-contract.md#future-merchant-companion-plan-2-discussion).
+
 Next still calls Phoenix search server-side. Custom `spree_product_<integer>`
 citation IDs remain distinct from native Store API v3 product/variant IDs.
 Search cards are navigation-only; Rails retains commerce authority.
@@ -95,10 +103,10 @@ in explicit FK order without CASCADE and restores mandatory tenant ownership on
 Chat and retrieval traces. It refuses organization-owned retained rows. Bootstrap
 uses a fresh owned target, preserving the matched pre-conversion DB for rollback.
 
-Remaining frozen browser inputs are disconnected, listed exactly in
-[operations](operations.md#disconnected-frontend-inputs). They remain for the
-future frontend owner; their preservation is not a claim that the removed
-LiveView dependencies or old endpoints still support those bundles/tests.
+The obsolete first-party admin/widget bundles, QA suites and launchers are retired.
+Protected vendor browser bytes remain disconnected, listed in
+[operations](operations.md#disconnected-frontend-inputs). Their preservation does
+not imply support for removed LiveView dependencies or endpoints.
 
 ## Implemented state and limits
 

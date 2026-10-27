@@ -29,7 +29,7 @@ async function mountFixture(page: Page, scenario = "complete"): Promise<void> {
     const turn = { id: "turn_fixture", status: "queued", attempt: 1, generation: 0, error: null };
     const event = (id: string, type: string, payload: object) => ({ id, type, turn_id: turn.id, attempt: 1, generation: 1, payload });
     const transport = {
-      async create() { calls.create += 1; return conversation; },
+      async create() { calls.create += 1; if (mode === "create-denied") throw new TransportError("forbidden", 403); return conversation; },
       async read() { return { conversation, messages: [] }; },
       async submit(_id: string, _input: string, clientId: string) {
         calls.submit += 1; calls.clientIds.push(clientId);
@@ -230,6 +230,62 @@ test("cached navigation reconciles a pending second message with its original ID
   await widget.getByRole("button", { name: "Reconcile message", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.widgetQA!.calls.submit)).toBe(3);
   expect(await page.evaluate(() => { const ids=window.widgetQA!.calls.clientIds; return ids[1]===ids[2]; })).toBe(true);
+});
+
+test("empty welcome starts at the top on a short viewport and resize", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 430 });
+  await mountFixture(page);
+  const widget = page.locator("#qa-widget");
+  await expect(widget.locator(".widget-panel")).toHaveCSS("position", "fixed");
+  await widget.getByRole("button", { name: "Open assistant", exact: true }).click();
+  const transcript = widget.locator(".widget-transcript");
+  await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBe(0);
+  const welcome = await widget.locator(".widget-welcome h3").boundingBox();
+  expect(welcome!.y).toBeGreaterThanOrEqual((await transcript.boundingBox())!.y);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 375, height: 430 });
+  await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBe(0);
+  expect(await page.evaluate(() => window.widgetQA!.calls.create)).toBe(0);
+});
+
+test("a create denial leaves no blank assistant speaker above the recovery state", async ({ page }) => {
+  await mountFixture(page, "create-denied"); await send(page);
+  const widget = page.locator("#qa-widget");
+  await expect(widget.getByText("Conversation unavailable", { exact: true })).toBeVisible();
+  await expect(widget.locator(".widget-message--assistant")).toBeHidden();
+  await expect(widget.getByText("Synthetic question", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.widgetQA!.calls.submit)).toBe(0);
+});
+
+test("reduced motion, resized text and host hiding preserve a usable modal and draft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mountFixture(page);
+  const widget = page.locator("#qa-widget");
+  await widget.getByRole("button", { name: "Open assistant", exact: true }).click();
+  const panel = widget.getByRole("dialog", { name: "Store assistant", exact: true });
+  await expect(panel).toHaveCSS("animation-name", "none");
+  await expect(widget.getByRole("status")).toHaveAttribute("aria-live", "polite");
+  await expect(widget.getByRole("status")).toHaveAttribute("aria-atomic", "true");
+  await panel.evaluate(node => {
+    for (const text of node.querySelectorAll<HTMLElement>("h2, h3, p, button, textarea")) text.style.fontSize = `${parseFloat(getComputedStyle(text).fontSize) * 1.25}px`;
+  });
+  const input = widget.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Unsent accessible draft");
+  await page.setViewportSize({ width: 390, height: 500 });
+  await widget.getByRole("button", { name: "Send", exact: true }).scrollIntoViewIfNeeded();
+  expect((await widget.getByRole("button", { name: "Send", exact: true }).boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  const sendBox = (await widget.getByRole("button", { name: "Send", exact: true }).boundingBox())!;
+  expect(sendBox.y + sendBox.height).toBeLessThanOrEqual(501);
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await page.evaluate(() => window.widgetQA!.handle.updatePlacement({ hidden: true }));
+  await expect(panel).toBeHidden();
+  await page.getByLabel("Email address", { exact: true }).focus();
+  await expect(page.getByLabel("Email address", { exact: true })).toBeFocused();
+  await page.evaluate(() => window.widgetQA!.handle.updatePlacement({ hidden: false }));
+  await widget.getByRole("button", { name: "Open assistant", exact: true }).click();
+  await expect(input).toHaveValue("Unsent accessible draft");
+  expect(await page.evaluate(() => window.widgetQA!.calls.create)).toBe(0);
 });
 
 test("shrinking a pinned transcript keeps the latest response visible", async ({ page }) => {
@@ -443,6 +499,9 @@ test("token updates preserve the composer draft, selection and transcript readin
   expect(await input.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd])).toEqual([2, 7]);
   expect(await widget.locator(".widget-transcript").evaluate((element) => element.scrollTop)).toBe(0);
   await expect(widget.getByRole("button", { name: "Jump to latest response", exact: true })).toBeVisible();
+  await widget.getByRole("button", { name: "Close assistant", exact: true }).click();
+  await widget.getByRole("button", { name: "Open assistant", exact: true }).click();
+  expect(await widget.locator(".widget-transcript").evaluate(element => element.scrollTop)).toBe(0);
 });
 
 test("public adapter crosses native CORS with memory-only key/capability and no cookies", async ({ page, context }) => {

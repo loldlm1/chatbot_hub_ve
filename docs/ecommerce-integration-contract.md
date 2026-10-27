@@ -263,6 +263,23 @@ Public requests omit cookies and retain the widget key/capability only in memory
 Host configuration changes require destroy/remount; placement consumes explicit
 insets/dialog visibility, never page scraping or history interception.
 
+The Next root adapter reads a closed server runtime configuration. Its public
+widget key is delivered to memory through a no-argument runtime action, outside
+serialized page props/static output; no privileged commerce/provider key is
+included. Invalid configuration disables mounting. Native SPA navigation retains
+the instance, draft and conversation; cart/image dialogs hide it and the visible
+purchase rail supplies measured clearance. Remote-module failure shows a bounded
+unavailable state. This does not establish broader commerce SDK compatibility.
+
+The Spree preview route is a separate native DEV plugin, requiring its explicit
+flag, actual loopback HTTP origin on port 5173, native login and existing
+integration-token read/write keys plus native read/manage ability. Its in-memory
+transport and labeled lifecycle scenarios are simulated; it calls no chat,
+bootstrap, delegation, OAuth, MCP or provider endpoint. Native sidebar, command
+palette and preview dialog hide the bubble. Route/store/user changes destroy it.
+Production excludes the whole harness even with its build flag enabled. These
+fixture permissions are not the future merchant authorization contract.
+
 Opening/closing preserves a mounted conversation; closing detaches readers without
 cancelling inference. Stop and Retry are explicit. Reload clears client state. A persisted browser cache navigation retains a closed, detached mount; returning Back requires an explicit reopen and never submits inference. Pending mutations are aborted and reconciled explicitly when uncertain.
 Replay reconnects with the same attempt and exact decimal SSE cursor string, never
@@ -367,6 +384,42 @@ uses a persistent tenant-bound cumulative cap. A browser capability or ordinary 
 cannot supply that execution authority. The selected model is separate from a validated
 provider-reported model receipt; unknown model/usage/cost remains unknown. These safe
 request receipts are privileged accounting, outside the public SSE contract.
+
+## Future merchant companion (Plan 2 discussion)
+
+This is a backend requirements handoff, not an implemented staff bridge or
+permission to execute commerce mutations. The shared presentation is reusable;
+product-owner sessions and public widget keys grant no merchant authority.
+Refresh these requirements against both repositories before planning execution.
+
+| Area / owner | Current capability and exact gap | Required future UI contract and acceptance |
+| --- | --- | --- |
+| Principal / Rails + Phoenix | Rails owns staff/store roles; Phoenix currently has global product owners and public chat. No Phoenix merchant principal or authenticated bridge exists. | Confirm a current server-bound person/store/tenant before mount; deny anonymous, ordinary, foreign-store/tenant and owner impersonation. DOM flags and route visibility confer no scope. |
+| Bootstrap / Rails | Native human JWT, active signed HttpOnly refresh session, explicit store header, exact HTTPS issuer/Origin, nonce and configured integration binding are required. API keys/delegated OAuth cannot bootstrap. | Define trusted host/server activation, checking/confirmed/denied states and HTTPS acceptance. The HTTP loopback simulation cannot pass this gate; no default grants or browser integration credential. |
+| OAuth / Rails + Phoenix | Only an active existing store OAuth manager with application ability and a nonempty permission intersection can connect. The public client needs exactly its configured callback and no `_all` scope. Old configured Phoenix frame/callback targets are absent. | Design new versioned callback/consent, per-person grant storage and reconnect/recovery. Keep OAuth material and company credentials server-side; deny missing/expired/revoked grants. |
+| Tenant/trust mapping / both | Rails validates a UUID-shaped tenant binding; Phoenix issues `ten_` IDs. Current validators and retired frame URLs do not form a working bridge. | Agree a versioned mapping, issuer/audience/nonce/key rotation and provisioning/rollback contract. Test wrong/replayed binding and concurrent redemption; do not loosen a validator as an implicit migration. |
+| Conversation/stream authority / Phoenix + Rails | Rails assertion redemption is transactional/single-use, with 60-second assertions and delegation at most 15 minutes bounded by native refresh. Later authorization reloads staff, client, session and matching person/resource grant. Phoenix's owner cookie slot is not staff delegation. | Bind merchant conversation, stream pages, queued claims and each MCP dispatch to current authority; recheck after waits/locks. Logout, store change, refresh/grant/delegation revocation and expiry must stop authorized continuation, independent of hidden UI or stale cookies. |
+| Tools/approval / Rails + Phoenix | Phoenix currently exposes only its two read-only product tools. Rails has one qualified mutation: nondefault stock-location `admin_name`, with current `read_stock`/`write_settings`, native ability and exact actor/delegation/grant/action/resource approval binding. | Define a separate versioned merchant tool/capability contract and honest approval preview. Cover stale approval/version, duplicate dispatch, races, expiry and revocation. Other commerce mutations remain unavailable. |
+| Receipts/unknown effects / Rails + frontend | Qualified execution preserves atomic effect/version receipts; executing projects as unknown. A currently authorized actor may read a receipt within the same store/application, even if another actor executed it. | Distinguish pending, applied, refused, expired and unknown; reconcile the initiating operation without blind retry. Trace access and integration keys cannot grant operation authority. |
+| Presentation/privacy/cost / both + host | S5 proves only local native route/overlay/lifecycle presentation. There is no production global mount or live merchant transport. Safe public SSE excludes private tool/provider payloads; unknown usage/cost stays null. | Select a verified native host slot and teardown contract, domain-specific staff prompts, safe permission-scoped receipts and bounded stream/error recovery. Test keyboard/mobile overlays, no secrets/transcripts in diagnostics, no model/caller authority escalation and no duplicate paid/commerce effect. |
+
+Source review routes in Rails: `admin_assistant/bootstrap_controller.rb`,
+`admin_assistant/{configuration,delegations,mcp_request,operations,qualified_operation}.rb`,
+its native authorization concern and the delegation/guard/boundaries/atomicity/
+native-revocation/MCP integration tests. Phoenix review routes are `OwnerPreview`,
+`ChatStream`, `Chat`, `Assistant` and provider/execution guards. Trust provisioning,
+live providers, deployment and production acceptance require separate scope.
+
+Two independent onboarding backlogs remain separate from merchant Plan 2:
+
+- Core owner setup deliberately leaves provider/commerce credentials, OAuth import,
+  provisioning, sync dispatch and recovery in private native operations. A future
+  browser onboarding design needs its own credential and recovery contract.
+- Rails `WidgetInstallSmoke` still expects retired `/widget/v1/embed.js` and
+  `/api/v1/widget/config` with legacy parent-origin headers. It is unused by the
+  new v2 mount and cannot prove v2 readiness. Future installation smoke must
+  explicitly version module/mount/config/actual-Origin validation, without a
+  legacy fallback or new browser credential grant.
 
 ## Retention
 

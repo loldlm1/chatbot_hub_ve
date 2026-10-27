@@ -71,6 +71,18 @@ only a low-privilege widget key and conversation capability in memory. Close
 detaches; Stop explicitly cancels. Reload starts fresh and replay never sends a
 second inference request. See the [widget contract](docs/ecommerce-integration-contract.md#shared-v2-widget-and-private-owner-preview).
 
+The Next storefront mounts this same Spanish shopping companion from its persistent
+root adapter. Configure its server runtime with `PHOENIX_WIDGET_ORIGIN`,
+`PHOENIX_WIDGET_TENANT_PUBLIC_ID` and a low-privilege `PHOENIX_WIDGET_TOKEN`;
+missing or invalid configuration disables mounting. Storefront navigation retains
+the conversation; cart, image zoom and purchase controls provide explicit placement
+hooks. See the sibling storefront's maintained setup instructions.
+
+Spree has a separate, explicitly enabled loopback DEV fixture preview at
+`/dashboard/:storeId/ve/assistant-preview`. Its responses are simulated; production
+excludes the preview. Live merchant activation and MCP authority remain the
+[Plan 2 backend discussion](docs/ecommerce-integration-contract.md#future-merchant-companion-plan-2-discussion).
+
 ## Available backend surfaces
 
 - `GET /up` and `GET /api/v1/status` are health endpoints.

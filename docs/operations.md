@@ -130,6 +130,41 @@ until the native scheduled rollup. Status rendering never refreshes a provider,
 contacts commerce, syncs or starts inference. Technical credential onboarding and
 recovery remain private operations.
 
+### Cross-host companion QA
+
+Validate each adapter in its own checkout with a fresh owned synthetic cohort.
+The Next host's `scripts/e2e/widget-fixture.ts` accepts an explicitly selected
+private four-field public-widget fixture and clears inherited widget settings in
+ordinary VE QA. Its focused `e2e-ve/assistant-v2.spec.ts` suite uses the
+actual local ESM/API and offline provider fixture; the production build retains
+native remote `import(url)`. Check the sibling's maintained README/harness for
+current commands and SDK pins; widget proof is not full commerce acceptance.
+
+The Spree host's dedicated `playwright.preview.config.ts` selects only the DEV
+simulation suite at localhost:5173. Its default production config excludes that
+suite and retains localhost:3000. The opt-in additive fixture creates a separate
+synthetic integration-manager role in the owned clone; original ordinary and
+OAuth-only manager roles remain unchanged. Exercise enabled, separately restarted
+flag-off and flag-on-production-build route absence. Keep the existing retired
+assistant/consent desktop/mobile suite. No real bootstrap/delegation/OAuth/MCP or
+provider calls belong in this presentation cohort.
+
+Native owner/widget regression coverage includes short empty-welcome positioning,
+reading position across reopen, exact partial/replay handling, draft/focus retention,
+terminal create-denial rendering, reduced motion, 125% text resizing and a shorter
+viewport plus release of an open modal when its host hides it. Actual desktop,
+tablet, phone and short-viewport captures supplement keyboard/async assertions.
+These are bounded Chromium checks, not screen-reader, physical mobile-keyboard,
+Safari, real-human usability or live merchant/provider acceptance.
+
+Keep fixture credentials, browser evidence and matched DB/media/key handoffs
+private outside Git. Record one local commit/rollback parent per sprint. A frontend
+source rollback uses reviewed reverts in reverse dependency order; it does not
+reset a database, revive a revoked key or restore an obsolete provider ciphertext.
+Stop only owned local listeners, revoke owned synthetic authorities and remove
+only registered disposable cohorts after validation/commit gates. Preserve recovery
+backups, shared caches, current provider generations and unknown resources.
+
 ## Rc6 headless compatibility rehearsal
 
 Use the current local checkout of the headless backend and the exact reviewed
@@ -380,38 +415,30 @@ rollback are a matched pair; the terminal cleanup deliberately has no down rebui
 
 ## Disconnected frontend inputs
 
-The following historical inputs remain disconnected from the current browser build and QA. Shared `assets/package*.json` and `.qa/web/package*.json` now support the new native assets and isolated owner/widget suite; retired command aliases are removed. The unused first-party `app.js` and `app.css` were retired after their only remaining consumers were confirmed to be disconnected legacy QA. The current build adopts widget.css and tsconfig.json; they are active inputs.
-They retain historical references to removed LiveView/HTML packages/endpoints;
-no current build/test compatibility is promised.
+The active native inputs are `assets/js/{owner,owner_assistant}.ts`,
+`assets/js/widget/`, their CSS/TypeScript build, and the isolated
+`.qa/web/playwright.owner-widget.config.ts` suite/support launcher. Both existing
+package/lockfile pairs serve those inputs. No legacy browser command aliases,
+first-party admin/widget bundles, old browser suites or phase launchers remain.
+The final frontend pass retired 18 disconnected admin QA/config/launcher files
+following searches across all three repositories; their only callers were inside
+that retired set. Native owner/widget tests and retained backend 404/security
+regressions cover supported contracts. Earlier economics/organization and v1
+iframe QA were retired in their owning sprints. Git retains the deleted history.
+
+Only these protected vendor browser inputs remain disconnected and unchanged:
 
 ```text
-.qa/web/playwright.config.ts
-.qa/web/support/admin_phase_51_local.exs
-.qa/web/support/admin_phase_65_local.exs
-.qa/web/support/admin_phase_66_local.exs
-.qa/web/support/admin_phase_68_local.exs
-.qa/web/tests/admin-attempt-audit.spec.mjs
-.qa/web/tests/admin-chat-audit.spec.mjs
-.qa/web/tests/admin-evidence-tools.spec.mjs
-.qa/web/tests/admin-llm-routing.spec.mjs
-.qa/web/tests/admin-openrouter-models.spec.mjs
-.qa/web/tests/admin-phase-51-accessibility.spec.mjs
-.qa/web/tests/admin-phase-51-baseline.spec.mjs
-.qa/web/tests/admin-phase-51-responsive.spec.mjs
-.qa/web/tests/admin-phase-66-workflow-gates.spec.mjs
-.qa/web/tests/admin-phase-68-canary-readiness.spec.mjs
-.qa/web/tests/admin-staging-correlation.spec.mjs
-.qa/web/tests/admin-tenant-expertise.spec.mjs
-.qa/web/tests/admin-workflow-simulation.spec.mjs
 assets/vendor/daisyui-theme.js
 assets/vendor/daisyui.js
 assets/vendor/heroicons.js
 assets/vendor/topbar.js
 ```
 
-The shared-widget sprint retired the v1 iframe/frame-loader source and its eight disconnected widget suites after consumer searches. New native/browser tests cover exact-Origin capability isolation, safe five-card rendering, SSE/cursor/generation recovery, idempotent reconciliation, cancellation/retry, tool status and placement. Organization chat, workflow trails, persistent history and staging deployment assertions remain retired; retained backend surface tests still require old routes/assets to return 404.
-
-The Setup/Activity sprint retired the legacy economics scenario calculator, broad organization admin suite and their phase-54 launcher. Native owner tests now cover exact receipts, tenant isolation, assign-once grouping, expertise, origins and key lifecycle; obsolete shared-organization execution and scenario forecasts remain outside the supported interface.
+They are not served by the asset allowlist. Protected migrations, schemas,
+fixtures, diagrams, upstream skills, engine/vendor bytes and licenses retain
+provenance and hashes. Historical acceptance counts below describe their dated
+backend baselines; the inventory here describes the delivered frontend.
 
 ## Debugging
 

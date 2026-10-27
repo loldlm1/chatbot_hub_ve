@@ -91,7 +91,7 @@ export function createView(host: HTMLElement, root: ShadowRoot, c: Copy, title: 
   let renderKeys = "";
   const nodes = new Map<string, { section: HTMLElement; text: HTMLElement; products: HTMLElement; cards: Citation[] }>();
   const narrow = window.matchMedia("(max-width: 600px)");
-  const scrollBottom = () => { transcript.scrollTop = transcript.scrollHeight; pinned = true; latest.hidden = true; };
+  const scrollBottom = () => { transcript.scrollTop = welcome.hidden ? transcript.scrollHeight : 0; pinned = true; latest.hidden = true; };
   const scrolled = () => { pinned = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 64; if (pinned) latest.hidden = true; };
   const transcriptSize = new ResizeObserver(() => { if (opened && pinned) scrollBottom(); });
   transcriptSize.observe(transcript);
@@ -140,7 +140,7 @@ export function createView(host: HTMLElement, root: ShadowRoot, c: Copy, title: 
       previousFocus = focused instanceof HTMLElement && focused !== host ? focused : null;
       panel.hidden = false; launcher.setAttribute("aria-expanded", "true"); showMode();
       if (presentation === "floating") heading.focus({ preventScroll: true });
-      scrollBottom();
+      if (pinned) scrollBottom();
     },
     close(restore = true) {
       if (!opened) return;
@@ -183,6 +183,7 @@ export function createView(host: HTMLElement, root: ShadowRoot, c: Copy, title: 
         if (node.text.textContent !== message.text) { node.text.textContent = message.text; changed = true; }
         node.text.hidden = !message.text;
         if (node.cards !== message.citations) { node.products.replaceChildren(...message.citations.slice(0, 5).map((citation) => card(citation, c))); node.cards = message.citations; changed = true; }
+        node.section.hidden = !message.text && message.citations.length === 0;
       }
       if (changed) { if (pinned) scrollBottom(); else latest.hidden = false; }
     },

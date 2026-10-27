@@ -22,6 +22,21 @@ catch-up, leases and cleanup across public and owner adapters; each supplies its
 own fresh authorization callback before every replay page. Preview reads and
 reconnects do not enter the assistant engine.
 
+The shared owner/Next presentation follows opening → explicit Send → durable
+receipt → redacted replay. Opening, suggestions and page navigation do not invoke
+inference. Closing or host-overlay hiding detaches without cancelling; Stop is
+explicit. Lost-submit recovery keeps its original client ID, and replay/cursor
+recovery never submits again. Draft, selection and manual reading position survive
+render updates and reopen. An empty welcome starts at its top; an empty assistant
+placeholder stays hidden until text/cards arrive. Reload creates fresh client state.
+
+The local Spree fixture injects a simulation transport into this same view; its
+states do not reach Chat, providers or Rails operations. A future live merchant
+companion needs a server-bound staff principal, current delegation/grant checks,
+versioned tool authority, approval and unknown-effect reconciliation. The owner
+preview cookie slot and public conversation capability cannot supply that authority.
+See the [Plan 2 handoff](ecommerce-integration-contract.md#future-merchant-companion-plan-2-discussion).
+
 The worker reconstructs trusted tenant scope from persisted identity. Claiming a
 turn advances an immutable attempt generation and records a deadline. Retry accepts
 an explicit idempotency key only for the latest eligible failed/cancelled turn,
