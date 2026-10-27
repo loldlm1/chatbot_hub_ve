@@ -30,7 +30,7 @@ examples do not authorize adding their frameworks, services or dependencies.
   OpenRouter connection can provide one eligible fallback before visible text.
   Auth/scope/tool denials never trigger fallback; partial answers never splice providers.
 - Active owner operators use the same scoped durable Chat service after fresh
-  owner authorization and explicit tenant selection. Broad management UI/API is deferred.
+  owner authorization and explicit tenant selection. A scoped native owner dashboard uses protected presentation adapters; broad management APIs and browser credential onboarding remain deferred.
 
 ## Data and execution
 
@@ -63,8 +63,7 @@ See [execution and context](workflows.md).
 ## HTTP and browser boundaries
 
 The backend currently serves health/status, scoped storefront search and catalog
-callbacks. Admin/v1 widget controllers, views, LiveView sockets and static asset
-serving are retired. The v2 chat API exposes the durable assistant service with
+callbacks. Legacy admin/v1 widget controllers, views, LiveView sockets and browser bundles remain retired. New `/owner/login` and `/owner/stores` routes use isolated encrypted owner sessions and an explicit static asset allowlist. The v2 chat API exposes the durable assistant service with
 widget-key scope, exact origins and a per-conversation capability. Redacted events
 commit before content-free notification; subscribers catch up from owned durable
 rows. Reconnect never regenerates an answer. No request falls back to a canned or
@@ -119,12 +118,12 @@ LiveView dependencies or old endpoints still support those bundles/tests.
   assigned authorized UI. Main owns backend/configuration/engine/browser/state,
   integration and final acceptance; at most two helpers run concurrently. Previous
   role/login evidence predates headless retirement; changed profiles require fresh
-  native discovery before activation claims. No new frontend is authorized. See the
+  native discovery before activation claims. Frontend changes require the explicitly accepted owner/widget scope; profile availability alone grants no authority. See the
   [agent guide](../AGENTS.md) and
   [visual review workflow](operations.md#project-agent-and-visual-review-checks).
 - Protected historical workflow schemas/examples/diagrams remain byte-for-byte
   as retired, non-executable reference inputs. They cannot authorize runtime adoption.
-- A new frontend, broad management API, retrieval redesign, hosted trace export,
+- The accepted owner/widget frontend work is bounded to its native presentation and security adapters. Broad management APIs, retrieval redesign, hosted trace export,
   commerce mutations and deployment remain deferred. No defined staging/production
   VPS or remote publication is established by local backend acceptance.
 

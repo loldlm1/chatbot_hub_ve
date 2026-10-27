@@ -7,6 +7,8 @@
 # General application configuration
 import Config
 
+config :agentic_assistant_platform_ve, :owner_console, secure_cookies: config_env() == :prod
+
 # Provider credentials are resolved explicitly for each tenant connection.
 config :req_llm, load_dotenv: false, redact_context: true
 

@@ -30,7 +30,7 @@ never use it against preserved data. For isolated checks, choose a unique absent
 `MIX_TEST_PARTITION`; the DB is `agentic_assistant_platform_ve_test<SUFFIX>`.
 Development `PGDATABASE` does not select test DB. Supply PG credentials privately.
 
-The backend no longer builds or serves browser assets. Retired widget/admin
+The backend serves only the accepted new owner asset allowlist; build it with the native TypeScript script before browser QA. Retired widget/admin
 route tests are removed; retained account/token/audit/search/callback tests stay.
 Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention.
 
@@ -48,6 +48,38 @@ and uses no Cloak PBKDF2 fields. Existing credential regressions verify tampered
 ciphertext fails closed. These findings concern unused dependency features;
 preserve the current authenticated envelope and review applicability again before
 adding another cipher or password-derived field. No advisory suppression is added.
+
+## Owner dashboard browser QA
+
+Use Node 24.16 and the existing `.qa/web` Playwright package. Build with
+`npm --prefix assets ci --ignore-scripts`, `npm --prefix assets run typecheck`
+and `npm --prefix assets run build`. Docker's isolated Node asset stage performs
+the same build before the native release; no JS runtime is added to the runner.
+
+Select an absent owned `MIX_TEST_PARTITION` matching `_frontend_<unique>` and
+supply private PostgreSQL credentials. Native test commands create/migrate that
+partition; never reset a preserved database. Set `OWNER_WIDGET_QA_CONFIG` to an
+absent absolute file in an external owned `0700` directory. The launcher writes
+its synthetic owner password and tenant identity once, with mode `0600`.
+
+```sh
+MIX_ENV=test mix run --no-start --no-halt .qa/web/support/owner_widget_local.exs
+./.qa/web/node_modules/.bin/playwright test --config=.qa/web/playwright.owner-widget.config.ts owner-shell.spec.ts
+```
+
+Run the browser command separately with the same private fixture path. The
+launcher binds only `127.0.0.1:4097` (or explicit `OWNER_WIDGET_QA_PORT`), uses
+manual Oban, and creates no real provider/commerce connection. The configured
+port must be free; never reuse or stop an unknown listener. Recording is off;
+main captures deliberate safe images outside Git and validates keyboard/focus
+separately. Stop only the owned launcher when finished. Preserve unknown/user
+resources and revoke only the owned synthetic sessions/keys during closeout.
+
+Owner login failures are generic and rate-limited; every request reloads current
+owner authority. Logout and owner switching revoke the old DB token. Owner
+responses are no-store and use restrictive CSP. Credential import/recovery and
+owner provisioning remain private; no owner password or session token belongs in
+arguments, logs, URLs or screenshots.
 
 ## Rc6 headless compatibility rehearsal
 
@@ -298,15 +330,12 @@ rollback are a matched pair; the terminal cleanup deliberately has no down rebui
 
 ## Disconnected frontend inputs
 
-The following exact tracked files are preserved byte-for-byte and are not built,
-served or invoked by backend QA. Their frontend exit condition is an authorized
+The following historical inputs remain disconnected from the current browser build and QA. Shared `assets/package*.json` and `.qa/web/package*.json` now support the new native assets and isolated owner/widget suite; retired command aliases are removed. The unused first-party `app.js` and `app.css` were retired after their only remaining consumers were confirmed to be disconnected legacy QA. Their frontend exit condition is an authorized
 frontend plan that adopts the verified v2 contract or deliberately retires them.
 They retain historical references to removed LiveView/HTML packages/endpoints;
 no current build/test compatibility is promised.
 
 ```text
-.qa/web/package-lock.json
-.qa/web/package.json
 .qa/web/playwright.config.ts
 .qa/web/support/admin_phase_51_local.exs
 .qa/web/support/admin_phase_54_local.exs
@@ -336,9 +365,7 @@ no current build/test compatibility is promised.
 .qa/web/tests/widget-retry-state.spec.ts
 .qa/web/tests/widget-sprint-7.spec.ts
 .qa/web/tests/widget-tool-activity.spec.mjs
-assets/css/app.css
 assets/css/widget.css
-assets/js/app.js
 assets/js/widget_frame.ts
 assets/js/widget_frame/dom.ts
 assets/js/widget_frame/errors.ts
@@ -348,8 +375,6 @@ assets/js/widget_frame/types.ts
 assets/js/widget_loader.ts
 assets/js/widget_loader/protocol.ts
 assets/js/widget_loader/types.ts
-assets/package-lock.json
-assets/package.json
 assets/tsconfig.json
 assets/vendor/daisyui-theme.js
 assets/vendor/daisyui.js

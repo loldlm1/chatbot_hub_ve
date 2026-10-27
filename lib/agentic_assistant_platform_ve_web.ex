@@ -19,6 +19,15 @@ defmodule AgenticAssistantPlatformVeWeb do
     end
   end
 
+  def owner_controller do
+    quote do
+      use Phoenix.Controller, formats: [:html, :json]
+      import Plug.Conn
+      plug :put_view, html: AgenticAssistantPlatformVeWeb.OwnerHTML
+      plug :put_layout, html: {AgenticAssistantPlatformVeWeb.OwnerHTML, :layout}
+    end
+  end
+
   def verified_routes do
     quote do
       use Phoenix.VerifiedRoutes,

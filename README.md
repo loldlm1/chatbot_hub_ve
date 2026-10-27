@@ -1,14 +1,13 @@
 # Agentic Assistant Platform VE
 
-Private multi-tenant Phoenix backend for a tenant's store assistant. Rails owns
+Private multi-tenant Phoenix platform for a tenant's store assistant. Rails owns
 commerce; Next owns the public storefront. PostgreSQL/Ecto, Oban and local RAG
 remain in this repository.
 
 ## Local setup
 
 Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP
-28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node is
-available for later browser QA; this headless backend has no asset build.
+28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node 24.16 builds the native owner browser assets; the public assistant API remains JSON/SSE.
 
 Select an absent owned development database through private `PGDATABASE` (plus
 `PGHOST`/`PGUSER`/`PGPASSWORD` when needed), then run:
@@ -38,6 +37,20 @@ files and repeated QA identities are refused without rotating keys. The optional
 product is synthetic, local and lexical; its disabled commerce connection has no
 credential and performs no sync, embedding or provider request.
 
+## Product-owner dashboard
+
+Build the native browser assets with `npm --prefix assets ci --ignore-scripts`
+and `npm --prefix assets run build`, then start `mix phx.server` and open
+`/owner/login`. Existing active platform owners can sign in and search the bounded
+Stores list. Owners are provisioned privately through `Accounts`; there is no
+public registration or merchant account access here.
+
+The dashboard uses encrypted HttpOnly owner sessions, CSRF-protected native
+forms, escaped templates and external CSS/TypeScript. Production cookies require
+HTTPS and the stable endpoint secret. Provider/commerce credentials and owner
+provisioning remain private local operations. Opening a dashboard never starts
+inference, sync or provider refresh. See the [browser QA runbook](docs/operations.md#owner-dashboard-browser-qa).
+
 ## Available backend surfaces
 
 - `GET /up` and `GET /api/v1/status` are health endpoints.
@@ -49,7 +62,7 @@ credential and performs no sync, embedding or provider request.
   [chat contract](docs/ecommerce-integration-contract.md#v2-chat-http-contract).
 
 The old `/admin`, `/widget/v1`, v1 widget/organization-widget endpoints, LiveView
-sockets and static browser serving are retired. Chat uses one BeamWeaver engine, encrypted
+sockets and legacy browser bundles are retired. Only the new allowlisted owner assets are served. Chat uses one BeamWeaver engine, encrypted
 scoped provider connections and native same-conversation summarization. Old
 workflow, organization chat, AgentMemory and custom LLM routing are retired;
 historical migrations converge to the lean schema through terminal cleanup.

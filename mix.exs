@@ -56,12 +56,16 @@ defmodule AgenticAssistantPlatformVe.MixProject do
   defp deps do
     [
       {:phoenix, "~> 1.8.5"},
+      {:phoenix_html, "~> 4.3.0"},
+      {:phoenix_template, "~> 1.1"},
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},
       {:postgrex, "~> 0.22"},
       {:req, "~> 0.7.2"},
       {:finch, path: "vendor/finch", override: true},
       {:beam_weaver, path: "vendor/beam_weaver", override: true},
+      # Keep the accepted runtime catalog pinned when resolving presentation dependencies.
+      {:llm_db, "== 2026.10.6", override: true},
       {:req_llm, path: "vendor/req_llm", override: true},
       {:oban, "~> 2.22"},
       {:pgvector, "~> 0.3.1"},

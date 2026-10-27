@@ -4,6 +4,32 @@ defmodule AgenticAssistantPlatformVeWeb.Router do
   @impl Plug
   def call(conn, _opts), do: AgenticAssistantPlatformVeWeb.HttpDispatch.call(__MODULE__, conn)
 
+  pipeline :owner_browser do
+    plug :accepts, ["html", "json"]
+
+    plug :put_secure_browser_headers, %{
+      "content-security-policy" => AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser.csp()
+    }
+
+    plug AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser
+  end
+
+  pipeline :owner_authenticated do
+    plug AgenticAssistantPlatformVeWeb.Plugs.OwnerAuth
+  end
+
+  scope "/owner", AgenticAssistantPlatformVeWeb.Owner do
+    pipe_through :owner_browser
+    get "/login", SessionController, :new
+    post "/login", SessionController, :create
+  end
+
+  scope "/owner", AgenticAssistantPlatformVeWeb.Owner do
+    pipe_through [:owner_browser, :owner_authenticated]
+    post "/logout", SessionController, :delete
+    get "/stores", StoresController, :index
+  end
+
   pipeline :chat do
     plug AgenticAssistantPlatformVeWeb.Plugs.ChatAuth
   end

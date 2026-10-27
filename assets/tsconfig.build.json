@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowJs": false,
+    "rootDir": "js",
+    "sourceMap": false,
+    "declaration": false
+  },
+  "include": ["js/owner.ts"]
+}
