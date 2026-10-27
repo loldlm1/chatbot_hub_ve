@@ -30,9 +30,9 @@ never use it against preserved data. For isolated checks, choose a unique absent
 `MIX_TEST_PARTITION`; the DB is `agentic_assistant_platform_ve_test<SUFFIX>`.
 Development `PGDATABASE` does not select test DB. Supply PG credentials privately.
 
-The backend no longer builds or serves browser assets. Retired widget/admin
+The backend serves only the accepted new owner asset allowlist; build it with the native TypeScript script before browser QA. Retired widget/admin
 route tests are removed; retained account/token/audit/search/callback tests stay.
-Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention.
+Run heavy Mix gates serially to avoid native compilation/HTTP fixture contention. Run native loopback widget browser/capture fixtures separately from heavy checks; their five-second offline execution budget stays bounded.
 
 The commerce HTTP client explicitly disables redirects and library retries, so an
 upstream redirect cannot forward credentials/content to another path. Bypass uses
@@ -48,6 +48,122 @@ and uses no Cloak PBKDF2 fields. Existing credential regressions verify tampered
 ciphertext fails closed. These findings concern unused dependency features;
 preserve the current authenticated envelope and review applicability again before
 adding another cipher or password-derived field. No advisory suppression is added.
+
+## Owner dashboard browser QA
+
+Use Node 24.16 and the existing `.qa/web` Playwright package. Build with
+`npm --prefix assets ci --ignore-scripts`, `npm --prefix assets run typecheck`
+and `npm --prefix assets run build`. Docker's isolated Node asset stage performs
+the same build before the native release; no JS runtime is added to the runner.
+
+Select an absent owned `MIX_TEST_PARTITION` matching `_frontend_<unique>` and
+supply private PostgreSQL credentials. Native test commands create/migrate that
+partition; never reset a preserved database. Set `OWNER_WIDGET_QA_CONFIG` to an
+absent absolute file in an external owned `0700` directory. The launcher writes
+its synthetic owner password and tenant identity once, with mode `0600`.
+
+```sh
+MIX_ENV=test mix run --no-start --no-halt .qa/web/support/owner_widget_local.exs
+./.qa/web/node_modules/.bin/playwright test --config=.qa/web/playwright.owner-widget.config.ts owner-shell.spec.ts
+```
+
+Run the browser command separately with the same private fixture path. The
+launcher binds only `127.0.0.1:4097` (or explicit `OWNER_WIDGET_QA_PORT`), uses
+manual Oban, and creates no real provider/commerce connection. The configured
+port must be free; never reuse or stop an unknown listener. Recording is off;
+main captures deliberate safe images outside Git and validates keyboard/focus
+separately. Stop only the owned launcher when finished. Preserve unknown/user
+resources and revoke only the owned synthetic sessions/keys during closeout.
+
+For deterministic shared-widget/owner Assistant QA, additionally select
+`OWNER_WIDGET_QA_CHAT_FIXTURES=1` in an owned `_frontend_browser_...` test partition.
+The standalone launcher uses a regular connection pool against its disposable committed database; ExUnit keeps its independent Sandbox isolation. Sandbox automatic ownership would retain connections in long-lived HTTP processes and exhaust the fixture pool.
+The launcher starts the test-only `owner_widget_chat_fixture.exs` runner for its
+synthetic tenant, with native queues manual. It uses the actual `Chat.run_turn`
+engine, catalog search tool, accounting and durable events with a supervised
+loopback-only HTTP provider fixture and a closed trusted resolver. It cannot use
+real credentials, external providers, paid models or external commerce endpoints.
+The private fixture includes a narrowly scoped public widget key/module/API URL
+for the Next host; explicit local origins are `http://localhost:3001` and
+`http://localhost:5173`. A separate ephemeral loopback origin exercises public
+module/API CORS from a real host document. Its `/counts` endpoint reports only the
+synthetic loopback request count. Simulated answers establish local integration,
+not provider or semantic quality.
+Use `widget-v2.spec.ts owner-assistant.spec.ts` for that slice. The key lifecycle
+browser suite replaces handoff values with noncredential markers before browser
+delivery, because Playwright failure snapshots can otherwise capture textareas.
+
+Normal owner Assistant testing requires an explicitly allowed dashboard origin
+matching the configured endpoint URL. Start creates a new private preview; Send
+is the explicit potentially billable action. There is no auto-provider setup.
+Single-cookie-slot conflicts return `preview_changed`; recreate explicitly.
+Logout revokes the DB owner session and closes existing streams on revalidation.
+Cookie-slot replacement alone is not server revocation of an older cookie.
+
+Owner login failures are generic and rate-limited; every request reloads current
+owner authority. Logout and owner switching revoke the old DB token. Owner
+responses are no-store and use restrictive CSP. Credential import/recovery and
+owner provisioning remain private; no owner password or session token belongs in
+arguments, logs, URLs or screenshots.
+
+Setup and Activity use fresh owner authority and server-selected store scope.
+Inactive stores remain readable as safe summaries, with mutations denied. Origin
+and key IDs are always scoped to that selected store. Organization assignment is
+one-time grouping and grants no provider/chat/retrieval inheritance.
+
+The owner key action accepts only widget-chat, catalog-read or catalog-events
+purposes and optional future UTC expiry. It returns the raw token once in a
+CSRF-protected no-store JSON response; the immediate browser handoff stays in
+memory/DOM and clears on navigation. No raw token enters flash/session/storage or
+captures. Rotation leaves the old key usable until explicit revoke. A lost response
+requires list/revoke/reissue, without automatic retry.
+
+For Setup/Activity browser checks, explicitly set
+`OWNER_WIDGET_QA_ACCOUNTING_FIXTURES=1` on the owned launcher. It adds a disabled
+synthetic store and two clearly named `synthetic-ui-fixture` accounting rows for
+unknown versus explicit-zero cost/tokens. These are direct local fixtures, with no
+provider connection, job or wire dispatch. Run `owner-setup.spec.ts` and
+`owner-activity.spec.ts` through the same private Playwright config. Receipt cost
+is an exact nullable Decimal string; unknown currency/quota remains unavailable.
+Domain daily counters are separate from request financial receipts and can lag
+until the native scheduled rollup. Status rendering never refreshes a provider,
+contacts commerce, syncs or starts inference. Technical credential onboarding and
+recovery remain private operations.
+
+### Cross-host companion QA
+
+Validate each adapter in its own checkout with a fresh owned synthetic cohort.
+The Next host's `scripts/e2e/widget-fixture.ts` accepts an explicitly selected
+private four-field public-widget fixture and clears inherited widget settings in
+ordinary VE QA. Its focused `e2e-ve/assistant-v2.spec.ts` suite uses the
+actual local ESM/API and offline provider fixture; the production build retains
+native remote `import(url)`. Check the sibling's maintained README/harness for
+current commands and SDK pins; widget proof is not full commerce acceptance.
+
+The Spree host's dedicated `playwright.preview.config.ts` selects only the DEV
+simulation suite at localhost:5173. Its default production config excludes that
+suite and retains localhost:3000. The opt-in additive fixture creates a separate
+synthetic integration-manager role in the owned clone; original ordinary and
+OAuth-only manager roles remain unchanged. Exercise enabled, separately restarted
+flag-off and flag-on-production-build route absence. Keep the existing retired
+assistant/consent desktop/mobile suite. No real bootstrap/delegation/OAuth/MCP or
+provider calls belong in this presentation cohort.
+
+Native owner/widget regression coverage includes short empty-welcome positioning,
+reading position across reopen, exact partial/replay handling, draft/focus retention,
+terminal create-denial rendering, reduced motion, 125% text resizing and a shorter
+viewport plus release of an open modal when its host hides it. Actual desktop,
+tablet, phone and short-viewport captures supplement keyboard/async assertions.
+These are bounded Chromium checks, not screen-reader, physical mobile-keyboard,
+Safari, real-human usability or live merchant/provider acceptance.
+
+Keep fixture credentials, browser evidence and matched DB/media/key handoffs
+private outside Git. Record one local commit/rollback parent per sprint. A frontend
+source rollback uses reviewed reverts in reverse dependency order; it does not
+reset a database, revive a revoked key or restore an obsolete provider ciphertext.
+Stop only owned local listeners, revoke owned synthetic authorities and remove
+only registered disposable cohorts after validation/commit gates. Preserve recovery
+backups, shared caches, current provider generations and unknown resources.
 
 ## Rc6 headless compatibility rehearsal
 
@@ -272,8 +388,9 @@ scripts target removed surfaces and are disconnected, not current QA commands.
    calls no external service. It is distinct from a real Rails connection.
 4. Real commerce setup uses scoped `Tenants`, `ApiKeys` and `Ecommerce` operations.
    Require an active connection, exact source/store identity, encrypted bearer
-   and `metadata.public_storefront_base_url` pointing to Next. There is no general
-   management REST endpoint or replacement admin UI.
+   and `metadata.public_storefront_base_url` pointing to Next. The scoped owner
+   dashboard manages core setup only; credential onboarding and operational
+   dispatch remain private. There is no general management REST endpoint.
 5. Next receives only `integration:catalog:read`; Rails callbacks receive a
    separate `integration:catalog:events` key. Catalog sync runs through Oban.
    Verify full page completion before missing-product deletion. Failed partial
@@ -298,64 +415,30 @@ rollback are a matched pair; the terminal cleanup deliberately has no down rebui
 
 ## Disconnected frontend inputs
 
-The following exact tracked files are preserved byte-for-byte and are not built,
-served or invoked by backend QA. Their frontend exit condition is an authorized
-frontend plan that adopts the verified v2 contract or deliberately retires them.
-They retain historical references to removed LiveView/HTML packages/endpoints;
-no current build/test compatibility is promised.
+The active native inputs are `assets/js/{owner,owner_assistant}.ts`,
+`assets/js/widget/`, their CSS/TypeScript build, and the isolated
+`.qa/web/playwright.owner-widget.config.ts` suite/support launcher. Both existing
+package/lockfile pairs serve those inputs. No legacy browser command aliases,
+first-party admin/widget bundles, old browser suites or phase launchers remain.
+The final frontend pass retired 18 disconnected admin QA/config/launcher files
+following searches across all three repositories; their only callers were inside
+that retired set. Native owner/widget tests and retained backend 404/security
+regressions cover supported contracts. Earlier economics/organization and v1
+iframe QA were retired in their owning sprints. Git retains the deleted history.
+
+Only these protected vendor browser inputs remain disconnected and unchanged:
 
 ```text
-.qa/web/package-lock.json
-.qa/web/package.json
-.qa/web/playwright.config.ts
-.qa/web/support/admin_phase_51_local.exs
-.qa/web/support/admin_phase_54_local.exs
-.qa/web/support/admin_phase_65_local.exs
-.qa/web/support/admin_phase_66_local.exs
-.qa/web/support/admin_phase_68_local.exs
-.qa/web/tests/admin-attempt-audit.spec.mjs
-.qa/web/tests/admin-chat-audit.spec.mjs
-.qa/web/tests/admin-economics.spec.mjs
-.qa/web/tests/admin-evidence-tools.spec.mjs
-.qa/web/tests/admin-llm-routing.spec.mjs
-.qa/web/tests/admin-openrouter-models.spec.mjs
-.qa/web/tests/admin-organizations.spec.mjs
-.qa/web/tests/admin-phase-51-accessibility.spec.mjs
-.qa/web/tests/admin-phase-51-baseline.spec.mjs
-.qa/web/tests/admin-phase-51-responsive.spec.mjs
-.qa/web/tests/admin-phase-66-workflow-gates.spec.mjs
-.qa/web/tests/admin-phase-68-canary-readiness.spec.mjs
-.qa/web/tests/admin-staging-correlation.spec.mjs
-.qa/web/tests/admin-tenant-expertise.spec.mjs
-.qa/web/tests/admin-workflow-simulation.spec.mjs
-.qa/web/tests/organization-widget.spec.mjs
-.qa/web/tests/phase-56-organization-rag.spec.mjs
-.qa/web/tests/phase-56-widget-rag.spec.mjs
-.qa/web/tests/staging-widget.spec.mjs
-.qa/web/tests/widget-live-workflow.spec.ts
-.qa/web/tests/widget-retry-state.spec.ts
-.qa/web/tests/widget-sprint-7.spec.ts
-.qa/web/tests/widget-tool-activity.spec.mjs
-assets/css/app.css
-assets/css/widget.css
-assets/js/app.js
-assets/js/widget_frame.ts
-assets/js/widget_frame/dom.ts
-assets/js/widget_frame/errors.ts
-assets/js/widget_frame/retry_state.ts
-assets/js/widget_frame/storage.ts
-assets/js/widget_frame/types.ts
-assets/js/widget_loader.ts
-assets/js/widget_loader/protocol.ts
-assets/js/widget_loader/types.ts
-assets/package-lock.json
-assets/package.json
-assets/tsconfig.json
 assets/vendor/daisyui-theme.js
 assets/vendor/daisyui.js
 assets/vendor/heroicons.js
 assets/vendor/topbar.js
 ```
+
+They are not served by the asset allowlist. Protected migrations, schemas,
+fixtures, diagrams, upstream skills, engine/vendor bytes and licenses retain
+provenance and hashes. Historical acceptance counts below describe their dated
+backend baselines; the inventory here describes the delivered frontend.
 
 ## Debugging
 

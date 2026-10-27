@@ -30,7 +30,7 @@ examples do not authorize adding their frameworks, services or dependencies.
   OpenRouter connection can provide one eligible fallback before visible text.
   Auth/scope/tool denials never trigger fallback; partial answers never splice providers.
 - Active owner operators use the same scoped durable Chat service after fresh
-  owner authorization and explicit tenant selection. Broad management UI/API is deferred.
+  owner authorization and explicit tenant selection. A scoped native owner dashboard uses protected presentation adapters; broad management APIs and browser credential onboarding remain deferred.
 
 ## Data and execution
 
@@ -63,12 +63,34 @@ See [execution and context](workflows.md).
 ## HTTP and browser boundaries
 
 The backend currently serves health/status, scoped storefront search and catalog
-callbacks. Admin/v1 widget controllers, views, LiveView sockets and static asset
-serving are retired. The v2 chat API exposes the durable assistant service with
+callbacks. Legacy admin/v1 widget controllers, views, LiveView sockets and browser
+bundles remain retired. `/owner/login` → `/owner/stores` →
+`/owner/stores/:tenant_public_id/{setup,assistant,activity}` uses isolated encrypted owner
+sessions and an explicit static asset allowlist. `Operations.OwnerConsole`
+reauthorizes global owners and selected stores, serializes active-store mutations
+with safe audit writes, and projects closed presentation data. Activity scopes both
+sides of request/run joins and preserves exact nullable financial facts; no
+customer-history view or operational credential/dispatch UI is introduced.
+The v2 chat API exposes the durable assistant service with
 widget-key scope, exact origins and a per-conversation capability. Redacted events
 commit before content-free notification; subscribers catch up from owned durable
 rows. Reconnect never regenerates an answer. No request falls back to a canned or
 legacy widget response.
+
+The native v2 widget mounts a shared Shadow DOM presentation in the actual host
+document. Public and protected owner transports have separate credential paths;
+the owner capability stays inside one encrypted HttpOnly cookie slot. Shared
+`ChatStream` mechanics preserve admission, replay and lease limits with fresh
+adapter-specific authorization on each page. Host adapters own explicit placement
+and teardown. Production merchant authority remains a later backend contract.
+
+Next's persistent root adapter uses the shared Spanish shopper presentation,
+server-derived runtime configuration and explicit cart/zoom/purchase-rail hooks.
+Its public key enters browser memory through a closed runtime action, outside
+serialized page props and static output. Reload creates fresh client state.
+Spree's native plugin route supplies an opt-in loopback DEV simulation under its
+existing integration-manager permission intersection. It has no live transport
+or production registration. See the [merchant backend handoff](ecommerce-integration-contract.md#future-merchant-companion-plan-2-discussion).
 
 Next still calls Phoenix search server-side. Custom `spree_product_<integer>`
 citation IDs remain distinct from native Store API v3 product/variant IDs.
@@ -81,10 +103,10 @@ in explicit FK order without CASCADE and restores mandatory tenant ownership on
 Chat and retrieval traces. It refuses organization-owned retained rows. Bootstrap
 uses a fresh owned target, preserving the matched pre-conversion DB for rollback.
 
-Frozen browser inputs are disconnected, listed exactly in
-[operations](operations.md#disconnected-frontend-inputs). They remain for the
-future frontend owner; their preservation is not a claim that the removed
-LiveView dependencies or old endpoints still support those bundles/tests.
+The obsolete first-party admin/widget bundles, QA suites and launchers are retired.
+Protected vendor browser bytes remain disconnected, listed in
+[operations](operations.md#disconnected-frontend-inputs). Their preservation does
+not imply support for removed LiveView dependencies or endpoints.
 
 ## Implemented state and limits
 
@@ -119,12 +141,12 @@ LiveView dependencies or old endpoints still support those bundles/tests.
   assigned authorized UI. Main owns backend/configuration/engine/browser/state,
   integration and final acceptance; at most two helpers run concurrently. Previous
   role/login evidence predates headless retirement; changed profiles require fresh
-  native discovery before activation claims. No new frontend is authorized. See the
+  native discovery before activation claims. Frontend changes require the explicitly accepted owner/widget scope; profile availability alone grants no authority. See the
   [agent guide](../AGENTS.md) and
   [visual review workflow](operations.md#project-agent-and-visual-review-checks).
 - Protected historical workflow schemas/examples/diagrams remain byte-for-byte
   as retired, non-executable reference inputs. They cannot authorize runtime adoption.
-- A new frontend, broad management API, retrieval redesign, hosted trace export,
+- The accepted owner/widget frontend work is bounded to its native presentation and security adapters. Broad management APIs, retrieval redesign, hosted trace export,
   commerce mutations and deployment remain deferred. No defined staging/production
   VPS or remote publication is established by local backend acceptance.
 

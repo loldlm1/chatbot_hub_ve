@@ -1,14 +1,13 @@
 # Agentic Assistant Platform VE
 
-Private multi-tenant Phoenix backend for a tenant's store assistant. Rails owns
+Private multi-tenant Phoenix platform for a tenant's store assistant. Rails owns
 commerce; Next owns the public storefront. PostgreSQL/Ecto, Oban and local RAG
 remain in this repository.
 
 ## Local setup
 
 Use the versions pinned in `.tool-versions` and `mix.lock`: Elixir 1.19.6/OTP
-28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node is
-available for later browser QA; this headless backend has no asset build.
+28.5.0.8 and PostgreSQL with `vector`, `pg_trgm`, `citext`, `pgcrypto`. Node 24.16 builds the native owner and shared widget assets; the public assistant API remains JSON/SSE.
 
 Select an absent owned development database through private `PGDATABASE` (plus
 `PGHOST`/`PGUSER`/`PGPASSWORD` when needed), then run:
@@ -38,6 +37,52 @@ files and repeated QA identities are refused without rotating keys. The optional
 product is synthetic, local and lexical; its disabled commerce connection has no
 credential and performs no sync, embedding or provider request.
 
+## Product-owner dashboard
+
+Build the native browser assets with `npm --prefix assets ci --ignore-scripts`
+and `npm --prefix assets run build`, then start `mix phx.server` and open
+`/owner/login`. Existing active platform owners can sign in, create/search stores
+and open each store’s Setup, Assistant and Activity workspace. Setup covers display metadata,
+bounded store expertise, optional organization grouping, exact origins and
+purpose-specific keys. Activity shows safe audit/count summaries and nullable
+request receipts; it never exposes customer conversations. Owners are provisioned privately through `Accounts`; there is no
+public registration or merchant account access here.
+
+The dashboard uses encrypted HttpOnly owner sessions, CSRF-protected native
+forms, escaped templates and external CSS/TypeScript. Production cookies require
+HTTPS and the stable endpoint secret. Provider/commerce credentials and owner
+provisioning remain private local operations. Opening a dashboard never starts
+inference, sync or provider refresh. See the [browser QA runbook](docs/operations.md#owner-dashboard-browser-qa).
+
+Generated widget/catalog keys appear once after an explicit action. Copy the
+handoff before leaving; it cannot be recovered. Rotation keeps the previous key
+valid until you explicitly revoke it. If the response is lost, refresh the key
+list, revoke any uncertain key and issue a new one; never retry automatically.
+
+Assistant uses the shared v2 chat presentation through protected owner routes.
+Register the dashboard’s configured exact origin in Setup, then explicitly start
+a preview and send a message. The conversation capability stays inside the
+encrypted HttpOnly session, never in JavaScript. Testing uses the normal configured
+provider and can incur cost; page navigation performs no inference.
+
+The secret-free native module is `/assets/widget/v2/index.js`; its exported mount
+API uses Shadow DOM in the actual storefront document. Public transports keep
+only a low-privilege widget key and conversation capability in memory. Close
+detaches; Stop explicitly cancels. Reload starts fresh and replay never sends a
+second inference request. See the [widget contract](docs/ecommerce-integration-contract.md#shared-v2-widget-and-private-owner-preview).
+
+The Next storefront mounts this same Spanish shopping companion from its persistent
+root adapter. Configure its server runtime with `PHOENIX_WIDGET_ORIGIN`,
+`PHOENIX_WIDGET_TENANT_PUBLIC_ID` and a low-privilege `PHOENIX_WIDGET_TOKEN`;
+missing or invalid configuration disables mounting. Storefront navigation retains
+the conversation; cart, image zoom and purchase controls provide explicit placement
+hooks. See the sibling storefront's maintained setup instructions.
+
+Spree has a separate, explicitly enabled loopback DEV fixture preview at
+`/dashboard/:storeId/ve/assistant-preview`. Its responses are simulated; production
+excludes the preview. Live merchant activation and MCP authority remain the
+[Plan 2 backend discussion](docs/ecommerce-integration-contract.md#future-merchant-companion-plan-2-discussion).
+
 ## Available backend surfaces
 
 - `GET /up` and `GET /api/v1/status` are health endpoints.
@@ -49,7 +94,7 @@ credential and performs no sync, embedding or provider request.
   [chat contract](docs/ecommerce-integration-contract.md#v2-chat-http-contract).
 
 The old `/admin`, `/widget/v1`, v1 widget/organization-widget endpoints, LiveView
-sockets and static browser serving are retired. Chat uses one BeamWeaver engine, encrypted
+sockets and legacy browser bundles are retired. Only allowlisted owner and v2 widget assets are served. Chat uses one BeamWeaver engine, encrypted
 scoped provider connections and native same-conversation summarization. Old
 workflow, organization chat, AgentMemory and custom LLM routing are retired;
 historical migrations converge to the lean schema through terminal cleanup.

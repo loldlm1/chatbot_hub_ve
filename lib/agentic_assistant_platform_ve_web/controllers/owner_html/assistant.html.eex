@@ -1,0 +1,22 @@
+<div class="owner-page-heading owner-assistant-heading">
+  <div><h1>Assistant</h1><p>Test this store’s assistant with the same product guidance shoppers receive.</p></div>
+  <button class="owner-button" type="button" data-owner-assistant-start disabled>Start new conversation</button>
+</div>
+<div class="owner-assistant-layout">
+  <section class="owner-assistant-preview" aria-label="Store assistant preview">
+    <div data-owner-assistant data-preview-base="<%= @preview_base %>" data-preview-ready="<%= if @preview_ready, do: "true", else: "false" %>">
+      <p class="owner-information" data-owner-assistant-js>JavaScript is required for the assistant preview.</p>
+    </div>
+    <p class="owner-alert" role="alert" tabindex="-1" data-owner-assistant-error hidden></p>
+  </section>
+  <aside class="owner-assistant-guide" aria-labelledby="assistant-guide-title">
+    <h2 id="assistant-guide-title">Before you test</h2>
+    <p class="owner-status <%= if @preview_ready, do: "owner-status--active", else: "owner-status--disabled" %>"><%= if @preview_ready, do: "Ready to start", else: "Setup required" %></p>
+    <p><%= @preview_status %></p>
+    <p>Starting a conversation does not send an assistant request. Sending a message may use the configured provider.</p>
+    <h3>Useful checks</h3>
+    <ul><li>Ask for a product and compare its facts.</li><li>Try an unclear question to check the guidance.</li><li>Check how unavailable products are described.</li></ul>
+    <p>Starting another conversation does not cancel a response already running. Use <strong>Stop</strong> first if needed.</p>
+    <a class="owner-text-link" href="<%= store_path(@store) %>/setup">Review store setup</a>
+  </aside>
+</div>

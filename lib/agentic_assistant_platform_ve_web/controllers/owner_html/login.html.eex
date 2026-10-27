@@ -1,0 +1,31 @@
+<div class="owner-login">
+  <section class="owner-login__intro" aria-label="About your workspace">
+    <span class="owner-login__rule" aria-hidden="true"></span>
+    <p class="owner-login__statement">Each store.<br>One clear workspace.</p>
+    <p class="owner-login__description">A place to set up your stores and keep their assistants ready to help.</p>
+  </section>
+  <section class="owner-login__panel" aria-labelledby="owner-login-title">
+    <h1 id="owner-login-title">Sign in</h1>
+    <p class="owner-login__help" id="owner-login-help">Use your product owner account to continue.</p>
+    <%= if @error do %>
+      <div class="owner-alert" id="owner-login-error" role="alert" tabindex="-1" data-owner-error><%= @error %></div>
+    <% end %>
+    <form action="/owner/login" method="post" data-owner-form>
+      <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+      <input type="hidden" name="return_to" value="<%= @return_to %>">
+      <div class="owner-login__field">
+        <label class="owner-field-label" for="owner-email">Email address</label>
+        <input class="owner-input" type="email" id="owner-email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="160" required aria-invalid="<%= if @error, do: "true", else: "false" %>" aria-describedby="owner-login-help<%= if @error, do: " owner-login-error" %>">
+      </div>
+      <div class="owner-login__field">
+        <label class="owner-field-label" for="owner-password">Password</label>
+        <div class="owner-password">
+          <input class="owner-input" type="password" id="owner-password" name="password" autocomplete="current-password" maxlength="128" required aria-invalid="<%= if @error, do: "true", else: "false" %>" aria-describedby="owner-login-help<%= if @error, do: " owner-login-error" %>">
+          <button class="owner-password__toggle" type="button" aria-label="Show password" aria-controls="owner-password" data-password-toggle hidden>Show</button>
+        </div>
+      </div>
+      <button class="owner-button owner-button--wide" type="submit" data-pending-label="Signing in…">Sign in</button>
+    </form>
+    <p class="owner-login__note">Account access is managed by your platform administrator.</p>
+  </section>
+</div>

@@ -59,11 +59,34 @@ defmodule AgenticAssistantPlatformVeWeb.HttpBoundary do
             do: %{error: %{code: code(status)}},
             else: %{errors: %{detail: Plug.Conn.Status.reason_phrase(status)}}
 
-        conn
-        |> put_resp_content_type("application/json")
-        |> send_resp(status, Jason.encode!(body))
-        |> halt()
+        if String.starts_with?(conn.request_path, "/owner/") do
+          conn = AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser.secure_headers(conn)
+
+          if AgenticAssistantPlatformVeWeb.OwnerResponse.json_request?(conn),
+            do: json_failure(conn, status, %{error: %{code: owner_code(status)}}),
+            else: owner_failure(conn, status)
+        else
+          json_failure(conn, status, body)
+        end
     end
+  end
+
+  defp owner_failure(conn, status) do
+    conn
+    |> AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser.secure_headers()
+    |> put_resp_content_type("text/html")
+    |> send_resp(
+      status,
+      "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Request unavailable</title><main><h1>Request unavailable</h1><p>Please return to the dashboard and try again.</p><a href=\"/owner/login\">Sign in</a></main></html>"
+    )
+    |> halt()
+  end
+
+  defp json_failure(conn, status, body) do
+    conn
+    |> put_resp_content_type("application/json")
+    |> send_resp(status, Jason.encode!(body))
+    |> halt()
   end
 
   defp status(:error, %Phoenix.Router.NoRouteError{}), do: 404
@@ -72,11 +95,14 @@ defmodule AgenticAssistantPlatformVeWeb.HttpBoundary do
   defp status(:error, %Phoenix.NotAcceptableError{}), do: 406
   defp status(:error, %Plug.Parsers.ParseError{}), do: 400
   defp status(:error, %Plug.Conn.InvalidQueryError{}), do: 400
+  defp status(:error, %Plug.CSRFProtection.InvalidCSRFTokenError{}), do: 403
   defp status(_, _), do: 500
   defp code(413), do: "request_too_large"
   defp code(404), do: "not_found"
   defp code(status) when status in [400, 406, 415], do: "invalid_request"
   defp code(_), do: "internal_error"
+  defp owner_code(403), do: "forbidden"
+  defp owner_code(status), do: code(status)
   defp method(value) when value in ~w(GET HEAD POST OPTIONS), do: value
   defp method(_), do: "OTHER"
 end

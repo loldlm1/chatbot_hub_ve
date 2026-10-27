@@ -95,10 +95,23 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V2.ChatControllerTest do
           Ecto.Adapters.SQL.Sandbox.allow(Repo, owner, self())
 
           request(ctx, capability)
+          |> register_before_send(fn conn ->
+            send(
+              owner,
+              {:stream_ready, self(), conn.status, get_resp_header(conn, "content-type")}
+            )
+
+            conn
+          end)
           |> get("/api/v2/chat/conversations/#{session.public_id}/turns/#{turn.public_id}/events")
         end)
 
-      assert stream_open?()
+      # Admission precedes fresh authorization and initial replay selection.
+      # Revoke only after those checks reached the successful SSE response.
+      request_pid = task.pid
+
+      assert_receive {:stream_ready, ^request_pid, 200, ["text/event-stream; charset=utf-8"]},
+                     2_000
 
       if @denial == :key do
         {:ok, %{api_key: key}} =
@@ -121,19 +134,6 @@ defmodule AgenticAssistantPlatformVeWeb.Api.V2.ChatControllerTest do
       assert Repo.get!(Chat.Turn, turn.id).status == "running"
       assert Repo.aggregate(AgenticAssistantPlatformVe.Assistant.RunRequest, :count) == 0
     end
-  end
-
-  defp stream_open?(left \\ 200)
-  defp stream_open?(0), do: false
-
-  defp stream_open?(left) do
-    if :sys.get_state(AgenticAssistantPlatformVe.Chat.StreamAdmission).global_count == 1,
-      do: true,
-      else:
-        (
-          Process.sleep(10)
-          stream_open?(left - 1)
-        )
   end
 
   test "native browser preflight permits configured origins and only the chat header contract",

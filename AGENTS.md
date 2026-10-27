@@ -27,7 +27,7 @@
 - Work within the accepted headless backend and project-role scope. Git
   integration/publication requires explicit task authorization. No defined staging
   or production VPS: remote infrastructure access and deployment are deferred.
-  Retrieval redesign, a new frontend, Flutter and commerce mutations remain deferred.
+  The accepted owner dashboard/shared-widget plan authorizes its bounded native frontend and adapters. Retrieval redesign, live merchant MCP, Flutter and commerce mutations remain deferred.
 
 ## Specialists and committed guidance
 
@@ -135,13 +135,12 @@
   bridge and shared execution guard. Retired workflow artifacts cannot execute or
   grant scope, tool authority, approvals or provider access. Same-conversation
   summaries are untrusted context and expire with their conversation; no cross-session memory.
-- Legacy admin, v1 widget/organization-widget routes, LiveView sockets and browser
-  asset serving are retired. Preserve frozen browser source/package/QA inputs for
-  their owning frontend plan; see the operations inventory. The v2 chat HTTP contract uses digest-derived tenant scope, exact origins and
+- Legacy admin, v1 widget/organization-widget routes, LiveView sockets and legacy browser
+  bundles remain retired. Only explicitly allowlisted new owner and v2 widget assets are served. Obsolete first-party browser QA is retired; protected vendor inputs remain
+  disconnected as listed in operations. The v2 chat HTTP contract uses digest-derived tenant scope, exact origins and
   a separate per-conversation capability. Durable replay never starts inference.
   Parent/browser context cannot grant private scope or provider authority.
-- Use native Phoenix JSON controllers/routes, existing contexts and bundles.
-  No inline scripts, React/Vite/widget runtime or new frontend dependencies.
+- Use native Phoenix JSON controllers/routes and existing contexts; the accepted owner dashboard adds native escaped HTML controllers, encrypted sessions and bounded adapters. No inline scripts, LiveView, React/Vite or new JavaScript runtime/bundler dependencies in Phoenix. The accepted shared widget uses the existing native TypeScript toolchain.
 
 ## Verification and maintenance
 

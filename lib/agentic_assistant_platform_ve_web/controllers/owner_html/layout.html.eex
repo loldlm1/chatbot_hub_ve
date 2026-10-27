@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="csrf-token" content="<%= @csrf_token %>">
+    <title><%= @page_title %> · VE Assistant</title>
+    <link rel="stylesheet" href="/assets/tokens.css">
+    <link rel="stylesheet" href="/assets/owner.css">
+    <script type="module" src="/assets/owner.js"></script>
+    <%= if @owner_signed_in && @active_tab == :assistant do %><script type="module" src="/assets/owner_assistant.js"></script><% end %>
+  </head>
+  <body>
+    <a class="owner-skip-link" href="#owner-main">Skip to content</a>
+    <header class="owner-header">
+      <div class="owner-header__inner">
+        <a class="owner-brand" href="<%= if @owner_signed_in, do: "/owner/stores", else: "/owner/login" %>" aria-label="VE Assistant home">
+          <span class="owner-brand__mark" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 5.5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 3v-3a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"></path>
+              <path d="m8 10 3 3 5-5"></path>
+            </svg>
+          </span>
+          <span>VE Assistant</span>
+        </a>
+        <%= if @owner_signed_in do %>
+          <nav class="owner-navigation" aria-label="Owner navigation">
+            <a href="/owner/stores" aria-current="<%= if is_nil(@store), do: "page", else: "false" %>">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 10v10h16V10M3 10l2-6h14l2 6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 20v-6h6v6"></path>
+              </svg>
+              Stores
+            </a>
+          </nav>
+          <form class="owner-header__session" action="/owner/logout" method="post" data-owner-form>
+            <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+            <button class="owner-button owner-button--secondary" type="submit" data-pending-label="Signing out…">Sign out</button>
+          </form>
+        <% end %>
+      </div>
+    </header>
+    <main id="owner-main" class="owner-main<%= if !@owner_signed_in, do: " owner-main--login" %>" tabindex="-1">
+      <%= if @store do %>
+        <div class="owner-workspace">
+          <nav class="owner-breadcrumb" aria-label="Breadcrumb">
+            <ol><li><a href="/owner/stores">All stores</a></li><li><span aria-current="page"><%= @store.name %></span></li></ol>
+          </nav>
+          <div class="owner-workspace__identity">
+            <p class="owner-workspace__name"><%= @store.name %></p>
+            <span class="owner-status <%= status_class(@store.status) %>"><%= status_label(@store.status) %></span>
+          </div>
+          <p class="owner-workspace__id"><%= @store.public_id %></p>
+          <nav class="owner-tabs" aria-label="Store workspace">
+            <a class="owner-tab" href="<%= store_path(@store) %>/setup" aria-current="<%= if @active_tab == :setup, do: "page", else: "false" %>">Setup</a>
+            <a class="owner-tab" href="<%= store_path(@store) %>/assistant" aria-current="<%= if @active_tab == :assistant, do: "page", else: "false" %>">Assistant</a>
+            <a class="owner-tab" href="<%= store_path(@store) %>/activity" aria-current="<%= if @active_tab == :activity, do: "page", else: "false" %>">Activity</a>
+          </nav>
+        </div>
+      <% end %>
+      <%= @inner_content %>
+    </main>
+    <footer class="owner-footer">Private owner workspace</footer>
+  </body>
+</html>
