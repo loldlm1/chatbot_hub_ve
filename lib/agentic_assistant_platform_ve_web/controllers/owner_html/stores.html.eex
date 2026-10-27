@@ -13,8 +13,25 @@
   <% end %>
 </form>
 <%= if @error do %>
-  <div class="owner-alert" role="alert" tabindex="-1" data-owner-error><%= @error %></div>
+  <div class="owner-alert" id="owner-form-error" role="alert" tabindex="-1" data-owner-error><%= @error %></div>
 <% end %>
+<%= if @notice do %>
+  <p class="owner-notice" role="status"><%= @notice %></p>
+<% end %>
+<details class="owner-section owner-section--create" <%= if form_section?(@form, "store"), do: "open" %>>
+  <summary><span>Add a store</span><span class="owner-section__hint">Create its workspace</span></summary>
+  <div class="owner-section__body">
+    <p class="owner-help">Start with a name. Store expertise and access settings come next.</p>
+    <form class="owner-inline-form" action="/owner/stores" method="post" data-owner-form>
+      <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+      <div class="owner-field">
+        <label class="owner-field-label" for="new-store-name">Store name</label>
+        <input class="owner-input" id="new-store-name" name="name" value="<%= form_value(@form, "store", "name") %>" minlength="2" maxlength="160" required aria-describedby="<%= if form_section?(@form, "store"), do: "owner-form-error", else: "" %>" aria-invalid="<%= form_section?(@form, "store") %>">
+      </div>
+      <button class="owner-button" type="submit" data-pending-label="Creating…">Create store</button>
+    </form>
+  </div>
+</details>
 <%= cond do %>
   <% @error && @stores == [] -> %>
     <section class="owner-empty" aria-labelledby="owner-empty-title">
@@ -45,7 +62,13 @@
       <ul>
         <%= for store <- @stores do %>
           <li class="owner-store" data-store-id="<%= store.public_id %>">
-            <span class="owner-store__name"><%= store.name %></span>
+            <span class="owner-store__name">
+              <%= if store.status == "active" do %>
+                <a href="<%= store_path(store) %>/setup"><%= store.name %></a>
+              <% else %>
+                <%= store.name %>
+              <% end %>
+            </span>
             <span class="owner-store__id"><span class="owner-sr-only">Store ID: </span><%= store.public_id %></span>
             <span class="owner-status <%= status_class(store.status) %>"><span class="owner-sr-only">Status: </span><%= status_label(store.status) %></span>
           </li>

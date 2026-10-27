@@ -1,0 +1,278 @@
+<div class="owner-page-heading">
+  <h1>Setup</h1>
+  <p>Shape your store’s assistant and manage how it is accessed.</p>
+</div>
+<%= if @error do %>
+  <div class="owner-alert" id="owner-form-error" role="alert" tabindex="-1" data-owner-error><%= @error %></div>
+<% end %>
+<%= if @notice do %>
+  <p class="owner-notice" role="status"><%= @notice %></p>
+<% end %>
+<%= if @store.status != "active" do %>
+  <p class="owner-information" role="status">This store is <%= String.downcase(status_label(@store.status)) %>. Setup is read-only while the store is inactive.</p>
+<% end %>
+<div class="owner-setup-sections">
+  <details class="owner-section" id="details" open>
+    <summary><span>Store details</span><span class="owner-section__hint">Name and identity</span></summary>
+    <div class="owner-section__body">
+      <form action="<%= store_path(@store) %>/setup/metadata" method="post" data-owner-form>
+        <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+        <fieldset <%= if @store.status != "active", do: "disabled" %>>
+          <legend class="owner-sr-only">Store details</legend>
+          <div class="owner-field owner-field--medium">
+            <label class="owner-field-label" for="store-name">Store name</label>
+            <input class="owner-input" id="store-name" name="name" value="<%= form_value(@form, "metadata", "name", @store.name) %>" minlength="2" maxlength="160" required aria-describedby="<%= if form_section?(@form, "metadata"), do: "owner-form-error", else: "store-name-help" %>" aria-invalid="<%= form_section?(@form, "metadata") %>">
+            <p class="owner-help" id="store-name-help">The display name used in this owner workspace.</p>
+          </div>
+          <button class="owner-button" type="submit" data-pending-label="Saving…">Save store details</button>
+        </fieldset>
+      </form>
+    </div>
+  </details>
+
+  <details class="owner-section" id="expertise" <%= if form_section?(@form, "profile"), do: "open" %>>
+    <summary><span>Store expertise</span><span class="owner-section__hint">Guidance for better recommendations</span></summary>
+    <div class="owner-section__body">
+      <p class="owner-help">Describe your customers and how to guide them. Exact products, prices and availability come from the catalog.</p>
+      <form action="<%= store_path(@store) %>/setup/profile" method="post" data-owner-form>
+        <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+        <fieldset aria-describedby="<%= if form_section?(@form, "profile"), do: "owner-form-error", else: "expertise-help" %>" <%= if @store.status != "active", do: "disabled" %>>
+          <legend class="owner-sr-only">Store expertise</legend>
+          <div class="owner-form-grid">
+            <div class="owner-field">
+              <label class="owner-field-label" for="profile-enabled">Use store expertise</label>
+              <% enabled = form_value(@form, "profile", "enabled", if(@profile.enabled, do: "true", else: "false")) %>
+              <select class="owner-input" id="profile-enabled" name="enabled">
+                <option value="false" <%= if enabled == "false", do: "selected" %>>Off</option>
+                <option value="true" <%= if enabled == "true", do: "selected" %>>On</option>
+              </select>
+            </div>
+            <div class="owner-field">
+              <label class="owner-field-label" for="store-domain">Store domain</label>
+              <input class="owner-input" id="store-domain" name="store_domain" maxlength="120" value="<%= form_value(@form, "profile", "store_domain", profile_text(@profile.store_domain)) %>" aria-describedby="store-domain-help">
+              <p class="owner-help" id="store-domain-help">A short description of your store’s specialty.</p>
+            </div>
+          </div>
+          <p class="owner-help" id="expertise-help">Use one item per line in each guidance field. Up to 8 items per field, 180 characters per item.</p>
+          <div class="owner-form-grid">
+            <%= for {field, title, help} <- expertise_fields() do %>
+              <div class="owner-field">
+                <label class="owner-field-label" for="profile-<%= field %>"><%= title %></label>
+                <textarea class="owner-input owner-textarea" id="profile-<%= field %>" name="<%= field %>" rows="3" maxlength="1447" aria-describedby="profile-<%= field %>-help expertise-help"><%= form_value(@form, "profile", Atom.to_string(field), profile_text(Map.get(@profile, field))) %></textarea>
+                <p class="owner-help" id="profile-<%= field %>-help"><%= help %></p>
+              </div>
+            <% end %>
+          </div>
+          <div class="owner-field">
+            <label class="owner-field-label" for="operator-notes">Internal owner notes</label>
+            <textarea class="owner-input owner-textarea" id="operator-notes" name="operator_notes" rows="3" maxlength="600" aria-describedby="operator-notes-help"><%= form_value(@form, "profile", "operator_notes", profile_text(@profile.operator_notes)) %></textarea>
+            <p class="owner-help" id="operator-notes-help">For owners only; these notes are not included in assistant guidance. Up to 600 characters.</p>
+          </div>
+          <button class="owner-button" type="submit" data-pending-label="Saving…">Save expertise</button>
+        </fieldset>
+      </form>
+    </div>
+  </details>
+
+  <details class="owner-section" id="organization" <%= if @form["section"] in ["organization", "organizations"], do: "open" %>>
+    <summary><span>Organization</span><span class="owner-section__hint"><%= if @store.organization, do: @store.organization.name, else: "Optional store grouping" %></span></summary>
+    <div class="owner-section__body">
+      <p class="owner-help">Group related stores for organization. Each store keeps its own assistant, knowledge and connections.</p>
+      <%= if @store.organization do %>
+        <dl class="owner-facts">
+          <div><dt>Name</dt><dd><%= @store.organization.name %></dd></div>
+          <div><dt>Organization ID</dt><dd class="owner-monospace"><%= @store.organization.public_id %></dd></div>
+          <div><dt>Status</dt><dd><%= status_label(@store.organization.status) %></dd></div>
+        </dl>
+        <p class="owner-help">This store has already been assigned. Organization reassignment is managed separately.</p>
+      <% else %>
+        <form action="<%= store_path(@store) %>/setup/organization" method="post" data-owner-form>
+          <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+          <fieldset aria-describedby="organization-assignment-help<%= if form_section?(@form, "organization"), do: " owner-form-error" %>" <%= if @store.status != "active", do: "disabled" %>>
+            <legend class="owner-sr-only">Assign an organization</legend>
+            <div class="owner-field owner-field--medium">
+              <label class="owner-field-label" for="organization-id">Organization public ID</label>
+              <input class="owner-input owner-monospace" id="organization-id" name="organization_public_id" list="owner-organizations" value="<%= form_value(@form, "organization", "organization_public_id") %>" maxlength="100" required aria-describedby="organization-assignment-help">
+              <datalist id="owner-organizations"><%= for organization <- @organizations do %><option value="<%= organization.public_id %>"><%= organization.name %></option><% end %></datalist>
+              <p class="owner-help" id="organization-assignment-help">Choose a suggestion or enter a known organization ID. Assignment is a one-time action.</p>
+            </div>
+            <button class="owner-button" type="submit" data-pending-label="Assigning…">Assign organization</button>
+          </fieldset>
+        </form>
+        <div class="owner-subsection">
+          <h2>Create an organization</h2>
+          <p class="owner-help">Create the group first, then explicitly assign this store to its public ID.</p>
+          <form action="<%= store_path(@store) %>/setup/organizations" method="post" data-owner-form>
+            <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+            <fieldset aria-describedby="<%= if form_section?(@form, "organizations"), do: "owner-form-error", else: "" %>" <%= if @store.status != "active", do: "disabled" %>>
+              <legend class="owner-sr-only">New organization</legend>
+              <div class="owner-form-grid">
+                <div class="owner-field">
+                  <label class="owner-field-label" for="organization-name">Organization name</label>
+                  <input class="owner-input" id="organization-name" name="name" value="<%= form_value(@form, "organizations", "name") %>" minlength="2" maxlength="160" required>
+                </div>
+                <div class="owner-field">
+                  <label class="owner-field-label" for="organization-kind">Group type</label>
+                  <select class="owner-input" id="organization-kind" name="kind">
+                    <%= for {value, title} <- [{"other", "Other"}, {"mall", "Mall"}, {"franchise", "Franchise"}, {"network", "Network"}] do %>
+                      <option value="<%= value %>" <%= if form_value(@form, "organizations", "kind", "other") == value, do: "selected" %>><%= title %></option>
+                    <% end %>
+                  </select>
+                </div>
+              </div>
+              <button class="owner-button owner-button--secondary" type="submit" data-pending-label="Creating…">Create organization</button>
+            </fieldset>
+          </form>
+        </div>
+      <% end %>
+    </div>
+  </details>
+
+  <details class="owner-section" id="origins" <%= if form_section?(@form, "origins") || @origins_cursor, do: "open" %>>
+    <summary><span>Allowed origins</span><span class="owner-section__hint">Where shopper chat can run</span></summary>
+    <div class="owner-section__body">
+      <p class="owner-help">Allow each exact website origin, including its scheme and any port. Paths and wildcards are not supported.</p>
+      <%= if @origins == [] do %>
+        <p class="owner-empty-inline">No origins on this page. Shopper chat needs an active allowed origin.</p>
+      <% else %>
+        <ul class="owner-resource-list" aria-label="Allowed origins">
+          <%= for origin <- @origins do %>
+            <li>
+              <div class="owner-resource-list__content"><p class="owner-monospace"><%= origin.origin %></p><span class="owner-status <%= status_class(origin.status) %>"><%= status_label(origin.status) %></span></div>
+              <%= if origin.status == "active" do %>
+                <form action="<%= store_path(@store) %>/setup/origins/<%= origin.id %>/disable" method="post" data-owner-form>
+                  <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+                  <button class="owner-button owner-button--secondary" type="submit" data-pending-label="Disabling…" <%= if @store.status != "active", do: "disabled" %>>Disable<span class="owner-sr-only"> origin <%= origin.origin %></span></button>
+                </form>
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+        <p class="owner-help">Disabling an origin stops browser access from that website.</p>
+      <% end %>
+      <%= if @next_origin_cursor do %><a class="owner-text-link" href="<%= setup_page_path(@store, @keys_cursor, @next_origin_cursor, "origins") %>">Older origins</a><% end %>
+      <form class="owner-inline-form owner-subsection" action="<%= store_path(@store) %>/setup/origins" method="post" data-owner-form>
+        <input type="hidden" name="_csrf_token" value="<%= @csrf_token %>">
+        <fieldset class="owner-inline-form" <%= if @store.status != "active", do: "disabled" %>>
+          <legend class="owner-sr-only">Add an allowed origin</legend>
+          <div class="owner-field">
+            <label class="owner-field-label" for="new-origin">Website origin</label>
+            <input class="owner-input" id="new-origin" name="origin" type="url" placeholder="https://store.example.com" value="<%= form_value(@form, "origins", "origin") %>" maxlength="2048" required aria-describedby="<%= if form_section?(@form, "origins"), do: "owner-form-error", else: "origin-help" %>" aria-invalid="<%= form_section?(@form, "origins") %>">
+            <p class="owner-help" id="origin-help">For example, https://store.example.com</p>
+          </div>
+          <button class="owner-button" type="submit" data-pending-label="Adding…">Add origin</button>
+        </fieldset>
+      </form>
+    </div>
+  </details>
+
+  <details class="owner-section" id="keys" <%= if @keys_cursor, do: "open" %>>
+    <summary><span>API keys</span><span class="owner-section__hint">Purpose-specific access</span></summary>
+    <div class="owner-section__body" data-key-workspace data-key-active="<%= @store.status == "active" %>">
+      <p class="owner-help">A new or rotated key is shown only once. Rotation creates a replacement; the old key stays valid until you explicitly revoke it.</p>
+      <p class="owner-information" data-key-js-note>JavaScript is required to create, rotate or revoke keys. Existing key status is available below.</p>
+      <p class="owner-help" role="status" data-key-progress></p>
+      <div class="owner-alert" role="alert" tabindex="-1" data-key-error hidden></div>
+      <div class="owner-key-handoff" data-key-handoff hidden aria-labelledby="key-handoff-title">
+        <h2 id="key-handoff-title" tabindex="-1" data-key-handoff-title>Save your new key</h2>
+        <p>Copy it to its intended private configuration now. It cannot be shown again after you leave or refresh this page.</p>
+        <label class="owner-field-label" for="new-key-token">New API key</label>
+        <textarea class="owner-input owner-monospace" id="new-key-token" rows="3" readonly spellcheck="false" autocomplete="off" data-key-token></textarea>
+        <p class="owner-help" data-key-copy-status role="status"></p>
+        <div class="owner-actions"><button class="owner-button owner-button--secondary" type="button" data-key-copy>Copy key</button><button class="owner-button" type="button" data-key-done>Done / refresh list</button></div>
+      </div>
+      <%= if @keys == [] do %>
+        <p class="owner-empty-inline">No API keys on this page.</p>
+      <% else %>
+        <ul class="owner-resource-list owner-key-list" aria-label="API keys">
+          <%= for key <- @keys do %>
+            <li data-key-id="<%= key.id %>">
+              <div class="owner-resource-list__content">
+                <p class="owner-resource-name"><%= key.name %></p>
+                <p class="owner-help"><%= purpose_label(key.purpose) %> · <span class="owner-monospace"><%= key.token_prefix %>…</span></p>
+                <dl class="owner-facts owner-facts--compact">
+                  <div><dt>Status</dt><dd><%= label(key.status) %></dd></div>
+                  <div><dt>Expires</dt><dd><%= if key.expires_at, do: timestamp(key.expires_at), else: "No expiry" %></dd></div>
+                  <div><dt>Last used</dt><dd><%= timestamp(key.last_used_at) %></dd></div>
+                  <%= if key.rotated_at do %><div><dt>Rotated</dt><dd><%= timestamp(key.rotated_at) %></dd></div><% end %>
+                </dl>
+                <%= if key.replaced_by_id do %><p class="owner-help">A replacement exists. This key’s current status is shown above.</p><% end %>
+              </div>
+              <%= if key.status == "active" do %>
+                <div class="owner-key-actions">
+                  <button class="owner-button owner-button--secondary" type="button" data-key-action="rotate" data-key-url="<%= store_path(@store) %>/keys/<%= key.id %>/rotate" disabled>Rotate key<span class="owner-sr-only"> <%= key.name %></span></button>
+                  <details class="owner-key-confirm">
+                    <summary>Revoke key<span class="owner-sr-only"> <%= key.name %></span></summary>
+                    <p class="owner-help">Applications using this key will lose access.</p>
+                    <div class="owner-actions"><button class="owner-button owner-button--danger" type="button" data-key-action="revoke" data-key-url="<%= store_path(@store) %>/keys/<%= key.id %>/revoke" disabled>Confirm revoke</button><button class="owner-button owner-button--secondary" type="button" data-key-cancel>Cancel</button></div>
+                  </details>
+                </div>
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+      <% end %>
+      <%= if @next_key_cursor do %><a class="owner-text-link" href="<%= setup_page_path(@store, @next_key_cursor, @origins_cursor, "keys") %>">Older keys</a><% end %>
+      <form class="owner-subsection" action="<%= store_path(@store) %>/keys" method="post" data-key-form>
+        <fieldset disabled data-key-controls>
+          <legend>Create an API key</legend>
+          <div class="owner-form-grid">
+            <div class="owner-field"><label class="owner-field-label" for="key-name">Key name</label><input class="owner-input" id="key-name" name="name" maxlength="160" required autocomplete="off"></div>
+            <div class="owner-field"><label class="owner-field-label" for="key-purpose">Purpose</label><select class="owner-input" id="key-purpose" name="purpose"><option value="widget_chat">Shopper chat</option><option value="catalog_read">Catalog search</option><option value="catalog_events">Catalog events</option></select></div>
+          </div>
+          <div class="owner-field owner-field--medium"><label class="owner-field-label" for="key-expiry">Expires at (UTC, optional)</label><input class="owner-input" id="key-expiry" name="expires_at" placeholder="2026-12-31T23:59:00Z" aria-describedby="key-expiry-help" autocomplete="off"><p class="owner-help" id="key-expiry-help">Use an ISO 8601 UTC timestamp ending in Z, or leave empty for no expiry.</p></div>
+          <button class="owner-button" type="submit" data-key-create>Create key</button>
+        </fieldset>
+      </form>
+    </div>
+  </details>
+
+  <details class="owner-section" id="private-setup">
+    <summary><span>Private setup</span><span class="owner-section__hint">Connection and catalog status</span></summary>
+    <div class="owner-section__body">
+      <p class="owner-help">Provider and commerce credentials are managed through private local procedures. Configured credentials do not establish a successful live connection. Provider quota and reset information are unavailable.</p>
+      <h2 class="owner-subheading">Assistant providers</h2>
+      <%= if @providers == [] do %>
+        <p class="owner-empty-inline">No assistant provider is configured.</p>
+      <% else %>
+        <ul class="owner-resource-list" aria-label="Provider connections">
+          <%= for provider <- @providers do %>
+            <li><div class="owner-resource-list__content">
+              <p class="owner-resource-name"><%= provider_label(provider.provider) %> · <%= label(provider.role) %></p>
+              <dl class="owner-facts">
+                <div><dt>Model</dt><dd class="owner-monospace"><%= exact(provider.model) %></dd></div>
+                <div><dt>Authentication</dt><dd><%= label(provider.auth_mode) %></dd></div>
+                <div><dt>Connection state</dt><dd><%= label(provider.state) %></dd></div>
+                <div><dt>Enabled</dt><dd><%= if provider.enabled, do: "Yes", else: "No" %></dd></div>
+                <div><dt>Access expires</dt><dd><%= timestamp(provider.access_expires_at) %></dd></div>
+              </dl>
+            </div></li>
+          <% end %>
+        </ul>
+      <% end %>
+      <h2 class="owner-subheading">Commerce connections</h2>
+      <%= if @connections == [] do %>
+        <p class="owner-empty-inline">No commerce connection is configured.</p>
+      <% else %>
+        <ul class="owner-resource-list" aria-label="Commerce connections">
+          <%= for connection <- @connections do %>
+            <li><div class="owner-resource-list__content"><p class="owner-resource-name"><%= connection.name %></p><dl class="owner-facts">
+              <div><dt>Provider</dt><dd><%= provider_label(connection.provider) %></dd></div>
+              <div><dt>Status</dt><dd><%= label(connection.status) %></dd></div>
+              <div><dt>Credential configured</dt><dd><%= if connection.credential_configured, do: "Yes", else: "No" %></dd></div>
+              <div><dt>Last checked</dt><dd><%= timestamp(connection.last_checked_at) %></dd></div>
+            </dl></div></li>
+          <% end %>
+        </ul>
+      <% end %>
+      <h2 class="owner-subheading">Derived catalog</h2>
+      <dl class="owner-facts">
+        <div><dt>Active products</dt><dd><%= @catalog.active_products %></dd></div>
+        <div><dt>Last sync status</dt><dd><%= if @catalog.last_sync, do: label(@catalog.last_sync.status), else: "Unavailable" %></dd></div>
+        <div><dt>Last sync finished</dt><dd><%= if @catalog.last_sync, do: timestamp(@catalog.last_sync.finished_at), else: "Unavailable" %></dd></div>
+      </dl>
+      <p class="owner-help">Inspect this store’s local assistant status with:</p>
+      <pre class="owner-command"><code>mix assistant.status --tenant-public-id <%= @store.public_id %></code></pre>
+    </div>
+  </details>
+</div>

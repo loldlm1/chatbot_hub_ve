@@ -81,6 +81,30 @@ responses are no-store and use restrictive CSP. Credential import/recovery and
 owner provisioning remain private; no owner password or session token belongs in
 arguments, logs, URLs or screenshots.
 
+Setup and Activity use fresh owner authority and server-selected store scope.
+Inactive stores remain readable as safe summaries, with mutations denied. Origin
+and key IDs are always scoped to that selected store. Organization assignment is
+one-time grouping and grants no provider/chat/retrieval inheritance.
+
+The owner key action accepts only widget-chat, catalog-read or catalog-events
+purposes and optional future UTC expiry. It returns the raw token once in a
+CSRF-protected no-store JSON response; the immediate browser handoff stays in
+memory/DOM and clears on navigation. No raw token enters flash/session/storage or
+captures. Rotation leaves the old key usable until explicit revoke. A lost response
+requires list/revoke/reissue, without automatic retry.
+
+For Setup/Activity browser checks, explicitly set
+`OWNER_WIDGET_QA_ACCOUNTING_FIXTURES=1` on the owned launcher. It adds a disabled
+synthetic store and two clearly named `synthetic-ui-fixture` accounting rows for
+unknown versus explicit-zero cost/tokens. These are direct local fixtures, with no
+provider connection, job or wire dispatch. Run `owner-setup.spec.ts` and
+`owner-activity.spec.ts` through the same private Playwright config. Receipt cost
+is an exact nullable Decimal string; unknown currency/quota remains unavailable.
+Domain daily counters are separate from request financial receipts and can lag
+until the native scheduled rollup. Status rendering never refreshes a provider,
+contacts commerce, syncs or starts inference. Technical credential onboarding and
+recovery remain private operations.
+
 ## Rc6 headless compatibility rehearsal
 
 Use the current local checkout of the headless backend and the exact reviewed
@@ -304,8 +328,9 @@ scripts target removed surfaces and are disconnected, not current QA commands.
    calls no external service. It is distinct from a real Rails connection.
 4. Real commerce setup uses scoped `Tenants`, `ApiKeys` and `Ecommerce` operations.
    Require an active connection, exact source/store identity, encrypted bearer
-   and `metadata.public_storefront_base_url` pointing to Next. There is no general
-   management REST endpoint or replacement admin UI.
+   and `metadata.public_storefront_base_url` pointing to Next. The scoped owner
+   dashboard manages core setup only; credential onboarding and operational
+   dispatch remain private. There is no general management REST endpoint.
 5. Next receives only `integration:catalog:read`; Rails callbacks receive a
    separate `integration:catalog:events` key. Catalog sync runs through Oban.
    Verify full page completion before missing-product deletion. Failed partial
@@ -338,17 +363,14 @@ no current build/test compatibility is promised.
 ```text
 .qa/web/playwright.config.ts
 .qa/web/support/admin_phase_51_local.exs
-.qa/web/support/admin_phase_54_local.exs
 .qa/web/support/admin_phase_65_local.exs
 .qa/web/support/admin_phase_66_local.exs
 .qa/web/support/admin_phase_68_local.exs
 .qa/web/tests/admin-attempt-audit.spec.mjs
 .qa/web/tests/admin-chat-audit.spec.mjs
-.qa/web/tests/admin-economics.spec.mjs
 .qa/web/tests/admin-evidence-tools.spec.mjs
 .qa/web/tests/admin-llm-routing.spec.mjs
 .qa/web/tests/admin-openrouter-models.spec.mjs
-.qa/web/tests/admin-organizations.spec.mjs
 .qa/web/tests/admin-phase-51-accessibility.spec.mjs
 .qa/web/tests/admin-phase-51-baseline.spec.mjs
 .qa/web/tests/admin-phase-51-responsive.spec.mjs
@@ -381,6 +403,8 @@ assets/vendor/daisyui.js
 assets/vendor/heroicons.js
 assets/vendor/topbar.js
 ```
+
+The Setup/Activity sprint retired the legacy economics scenario calculator, broad organization admin suite and their phase-54 launcher. Native owner tests now cover exact receipts, tenant isolation, assign-once grouping, expertise, origins and key lifecycle; obsolete shared-organization execution and scenario forecasts remain outside the supported interface.
 
 ## Debugging
 

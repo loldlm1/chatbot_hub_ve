@@ -25,11 +25,15 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser do
     |> secure_headers()
     |> Plug.Session.call(session)
     |> fetch_session()
+    |> Phoenix.Controller.fetch_flash()
     |> Plug.CSRFProtection.call(Plug.CSRFProtection.init([]))
     |> assign(:csrf_token, Plug.CSRFProtection.get_csrf_token())
     |> assign(:owner_signed_in, false)
     |> assign(:store, nil)
     |> assign(:active_tab, :stores)
+    |> assign(:form, %{})
+    |> assign(:notice, nil)
+    |> assign(:error, nil)
   end
 
   @doc false

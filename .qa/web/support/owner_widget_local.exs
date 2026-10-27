@@ -76,11 +76,59 @@ password = :crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false)
 {:ok, tenant} = Tenants.create_tenant(%{name: "Companion demo store"})
 {:ok, _} = Tenants.add_origin(Tenants.scope_for_tenant(tenant), %{origin: origin})
 
+extra =
+  if System.get_env("OWNER_WIDGET_QA_ACCOUNTING_FIXTURES") == "1" do
+    alias AgenticAssistantPlatformVe.Assistant.{Run, RunRequest}
+    alias AgenticAssistantPlatformVe.Repo
+    now = DateTime.utc_now()
+
+    run =
+      %Run{}
+      |> Run.changeset(%{
+        tenant_id: tenant.id,
+        session_public_id: "chat_sess_fixture_#{unique}",
+        turn_public_id: "chat_turn_fixture_#{unique}",
+        attempt: 1,
+        config_hash: String.duplicate("a", 64),
+        status: "completed",
+        completed_at: now
+      })
+      |> Repo.insert!()
+
+    for {ordinal, cost, tokens} <- [{1, nil, nil}, {2, Decimal.new("0"), 0}] do
+      %RunRequest{}
+      |> RunRequest.changeset(%{
+        run_id: run.id,
+        tenant_id: tenant.id,
+        ordinal: ordinal,
+        connection_id: Ecto.UUID.generate(),
+        provider: "openrouter",
+        model: "synthetic-ui-fixture",
+        purpose: "answer",
+        status: "completed",
+        provider_cost: cost,
+        input_tokens: tokens,
+        output_tokens: tokens,
+        total_tokens: tokens,
+        dispatched_at: now,
+        completed_at: now
+      })
+      |> Repo.insert!()
+    end
+
+    {:ok, inactive} = Tenants.create_tenant(%{name: "Inactive demo store", status: "disabled"})
+    %{inactive_tenant: %{public_id: inactive.public_id, name: inactive.name}}
+  else
+    %{}
+  end
+
 fixture = %{
   origin: origin,
   owner: %{email: owner.email, password: password},
   tenant: %{public_id: tenant.public_id, name: tenant.name}
 }
+
+fixture = Map.merge(fixture, extra)
 
 {:ok, file} = File.open(path, [:write, :exclusive, :binary])
 :ok = File.chmod(path, 0o600)

@@ -41,8 +41,11 @@ credential and performs no sync, embedding or provider request.
 
 Build the native browser assets with `npm --prefix assets ci --ignore-scripts`
 and `npm --prefix assets run build`, then start `mix phx.server` and open
-`/owner/login`. Existing active platform owners can sign in and search the bounded
-Stores list. Owners are provisioned privately through `Accounts`; there is no
+`/owner/login`. Existing active platform owners can sign in, create/search stores
+and open each store’s Setup and Activity workspace. Setup covers display metadata,
+bounded store expertise, optional organization grouping, exact origins and
+purpose-specific keys. Activity shows safe audit/count summaries and nullable
+request receipts; it never exposes customer conversations. Owners are provisioned privately through `Accounts`; there is no
 public registration or merchant account access here.
 
 The dashboard uses encrypted HttpOnly owner sessions, CSRF-protected native
@@ -50,6 +53,11 @@ forms, escaped templates and external CSS/TypeScript. Production cookies require
 HTTPS and the stable endpoint secret. Provider/commerce credentials and owner
 provisioning remain private local operations. Opening a dashboard never starts
 inference, sync or provider refresh. See the [browser QA runbook](docs/operations.md#owner-dashboard-browser-qa).
+
+Generated widget/catalog keys appear once after an explicit action. Copy the
+handoff before leaving; it cannot be recovered. Rotation keeps the previous key
+valid until you explicitly revoke it. If the response is lost, refresh the key
+list, revoke any uncertain key and issue a new one; never retry automatically.
 
 ## Available backend surfaces
 

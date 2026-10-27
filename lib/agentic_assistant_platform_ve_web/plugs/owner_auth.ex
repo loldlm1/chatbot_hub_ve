@@ -11,7 +11,13 @@ defmodule AgenticAssistantPlatformVeWeb.Plugs.OwnerAuth do
         conn |> assign(:owner_id, id) |> assign(:owner_signed_in, true)
 
       _ ->
-        conn |> clear_session() |> Phoenix.Controller.redirect(to: "/owner/login") |> halt()
+        conn = clear_session(conn)
+
+        if AgenticAssistantPlatformVeWeb.OwnerResponse.json_request?(conn) do
+          AgenticAssistantPlatformVeWeb.OwnerResponse.error(conn, :unauthorized)
+        else
+          conn |> Phoenix.Controller.redirect(to: "/owner/login") |> halt()
+        end
     end
   end
 end

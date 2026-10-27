@@ -1,0 +1,73 @@
+<div class="owner-page-heading">
+  <h1>Activity</h1>
+  <p>Inspect safe request receipts, owner actions and daily domain counts.</p>
+</div>
+<%= if @error do %><div class="owner-alert" role="alert" tabindex="-1" data-owner-error><%= @error %></div><% end %>
+<%= if @notice do %><p class="owner-notice" role="status"><%= @notice %></p><% end %>
+<p class="owner-information">Provider quota and reset: <strong>Unavailable</strong>. Missing cost or token data remains unavailable; a recorded zero is shown as 0.</p>
+<p class="owner-help">Choose up to 31 days, ending no later than today (UTC).</p>
+<form class="owner-activity-filters" action="<%= store_path(@store) %>/activity" method="get" aria-label="Filter activity">
+  <div class="owner-field">
+    <label class="owner-field-label" for="activity-status">Request status</label>
+    <select class="owner-input" id="activity-status" name="status">
+      <option value="">All statuses</option>
+      <%= for value <- ~w(reserved dispatched completed failed cancelled ambiguous) do %>
+        <option value="<%= value %>" <%= if filter_value(@filters, :status) == value, do: "selected" %>><%= if value == "ambiguous", do: "Unconfirmed", else: label(value) %></option>
+      <% end %>
+    </select>
+  </div>
+  <div class="owner-field">
+    <label class="owner-field-label" for="activity-purpose">Request purpose</label>
+    <select class="owner-input" id="activity-purpose" name="purpose"><option value="">All purposes</option><option value="answer" <%= if filter_value(@filters, :purpose) == "answer", do: "selected" %>>Answer</option><option value="summary" <%= if filter_value(@filters, :purpose) == "summary", do: "selected" %>>Summary</option></select>
+  </div>
+  <div class="owner-field"><label class="owner-field-label" for="activity-from">From date</label><input class="owner-input" id="activity-from" type="date" name="from" value="<%= filter_value(@filters, :from) %>"></div>
+  <div class="owner-field"><label class="owner-field-label" for="activity-to">To date</label><input class="owner-input" id="activity-to" type="date" name="to" value="<%= filter_value(@filters, :to) %>"></div>
+  <div class="owner-actions"><button class="owner-button" type="submit">Apply filters</button><a class="owner-text-link" href="<%= store_path(@store) %>/activity">Reset</a></div>
+</form>
+<section class="owner-activity-section" id="requests" aria-labelledby="requests-title">
+  <div class="owner-section-heading"><h2 id="requests-title">Assistant requests</h2><p>Safe receipts · times in UTC</p></div>
+  <%= if @requests == [] do %>
+    <div class="owner-empty owner-empty--compact"><h3>No request receipts on this page</h3><p>Try adjusting the filters. Opening this workspace does not send an assistant request.</p></div>
+  <% else %>
+    <ul class="owner-request-list" aria-label="Assistant request receipts">
+      <%= for request <- @requests do %>
+        <li data-request-id="<%= request.id %>">
+          <div class="owner-request__heading"><div><h3 class="owner-resource-name owner-monospace"><%= exact(request.model) %></h3><p class="owner-help"><%= provider_label(request.provider) %> · <%= label(request.purpose) %> · <%= timestamp(request.inserted_at) %></p></div><span class="owner-status"><%= if request.status == "ambiguous", do: "Unconfirmed", else: label(request.status) %></span></div>
+          <dl class="owner-facts owner-request__facts">
+            <div><dt>Input tokens</dt><dd data-request-input><%= exact(request.input_tokens) %></dd></div>
+            <div><dt>Output tokens</dt><dd><%= exact(request.output_tokens) %></dd></div>
+            <div><dt>Total tokens</dt><dd><%= exact(request.total_tokens) %></dd></div>
+            <div><dt>Provider cost</dt><dd><span data-request-cost><%= exact(request.provider_cost) %></span><span class="owner-fact-note" data-request-currency><%= if request.cost_currency, do: request.cost_currency, else: "Currency unavailable" %></span></dd></div>
+          </dl>
+          <details class="owner-receipt-details"><summary>Request details</summary><dl class="owner-facts"><div><dt>Request ID</dt><dd class="owner-monospace"><%= request.id %></dd></div><div><dt>Provider-reported model</dt><dd class="owner-monospace"><%= exact(request.actual_model) %></dd></div><div><dt>Duration</dt><dd><%= if is_nil(request.duration_ms), do: "Unavailable", else: "#{request.duration_ms} ms" %></dd></div></dl></details>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+  <%= if @next_cursor do %><a class="owner-text-link" href="<%= activity_page_path(@store, @filters, @next_cursor, nil, "requests") %>">Older requests</a><% end %>
+</section>
+<div class="owner-activity-grid">
+  <section class="owner-activity-section" id="audit" aria-labelledby="audit-title">
+    <div class="owner-section-heading"><h2 id="audit-title">Recorded actions</h2><p>Safe action and outcome records</p></div>
+    <%= if @audit == [] do %>
+      <p class="owner-empty-inline">No action records on this page.</p>
+    <% else %>
+      <ul class="owner-audit-list" aria-label="Safe activity records">
+        <%= for event <- @audit do %><li><div><p class="owner-resource-name"><%= event.action %></p><p class="owner-help"><%= timestamp(event.inserted_at) %></p></div><span class="owner-status"><%= label(event.outcome) %></span></li><% end %>
+      </ul>
+    <% end %>
+    <%= if @next_audit_cursor do %><a class="owner-text-link" href="<%= activity_page_path(@store, @filters, nil, @next_audit_cursor, "audit") %>">Older activity</a><% end %>
+  </section>
+  <section class="owner-activity-section" aria-labelledby="usage-title">
+    <div class="owner-section-heading"><h2 id="usage-title">Daily domain counts</h2><p>Separate from provider financial receipts</p></div>
+    <%= if @usage == [] do %>
+      <p class="owner-empty-inline">Daily counts are not available yet.</p>
+    <% else %>
+      <div class="owner-table-region" tabindex="0" role="region" aria-label="Daily domain counts, scroll horizontally if needed">
+        <table class="owner-table"><caption class="owner-sr-only">Daily domain event counts</caption><thead><tr><th scope="col">Date</th><th scope="col">Messages</th><th scope="col">Retrievals</th><th scope="col">Integration events</th><th scope="col">All events</th></tr></thead><tbody>
+          <%= for day <- @usage do %><tr><th scope="row"><%= day.date %></th><td><%= day.message_count %></td><td><%= day.retrieval_count %></td><td><%= day.integration_event_count %></td><td><%= day.event_count %></td></tr><% end %>
+        </tbody></table>
+      </div>
+    <% end %>
+  </section>
+</div>

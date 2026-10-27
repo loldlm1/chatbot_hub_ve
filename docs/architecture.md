@@ -63,7 +63,15 @@ See [execution and context](workflows.md).
 ## HTTP and browser boundaries
 
 The backend currently serves health/status, scoped storefront search and catalog
-callbacks. Legacy admin/v1 widget controllers, views, LiveView sockets and browser bundles remain retired. New `/owner/login` and `/owner/stores` routes use isolated encrypted owner sessions and an explicit static asset allowlist. The v2 chat API exposes the durable assistant service with
+callbacks. Legacy admin/v1 widget controllers, views, LiveView sockets and browser
+bundles remain retired. `/owner/login` → `/owner/stores` →
+`/owner/stores/:tenant_public_id/{setup,activity}` uses isolated encrypted owner
+sessions and an explicit static asset allowlist. `Operations.OwnerConsole`
+reauthorizes global owners and selected stores, serializes active-store mutations
+with safe audit writes, and projects closed presentation data. Activity scopes both
+sides of request/run joins and preserves exact nullable financial facts; no
+customer-history view or operational credential/dispatch UI is introduced.
+The v2 chat API exposes the durable assistant service with
 widget-key scope, exact origins and a per-conversation capability. Redacted events
 commit before content-free notification; subscribers catch up from owned durable
 rows. Reconnect never regenerates an answer. No request falls back to a canned or

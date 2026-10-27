@@ -60,7 +60,11 @@ defmodule AgenticAssistantPlatformVeWeb.HttpBoundary do
             else: %{errors: %{detail: Plug.Conn.Status.reason_phrase(status)}}
 
         if String.starts_with?(conn.request_path, "/owner/") do
-          owner_failure(conn, status)
+          conn = AgenticAssistantPlatformVeWeb.Plugs.OwnerBrowser.secure_headers(conn)
+
+          if AgenticAssistantPlatformVeWeb.OwnerResponse.json_request?(conn),
+            do: json_failure(conn, status, %{error: %{code: owner_code(status)}}),
+            else: owner_failure(conn, status)
         else
           json_failure(conn, status, body)
         end
@@ -97,6 +101,8 @@ defmodule AgenticAssistantPlatformVeWeb.HttpBoundary do
   defp code(404), do: "not_found"
   defp code(status) when status in [400, 406, 415], do: "invalid_request"
   defp code(_), do: "internal_error"
+  defp owner_code(403), do: "forbidden"
+  defp owner_code(status), do: code(status)
   defp method(value) when value in ~w(GET HEAD POST OPTIONS), do: value
   defp method(_), do: "OTHER"
 end

@@ -203,10 +203,10 @@ ID translation. Native SDK cards retain their quick-add/options behavior.
 ## Chat and platform security
 
 The legacy `/widget/v1`, v1 widget/organization-widget and admin HTTP surfaces,
-LiveView sockets and generated browser asset serving are retired. No compatibility
-facade is provided. Frozen browser inputs remain disconnected for their owning
-frontend plan. The v2 contract below is the browser integration boundary; it does
-not provide a replacement widget, admin presentation or general management API.
+LiveView sockets and legacy browser bundles are retired. No compatibility facade
+is provided. The new owner presentation uses a separate protected `/owner`
+namespace and allowlisted native assets; it does not restore those interfaces.
+The v2 contract below remains the public chat boundary.
 
 The low-privilege widget key remains a scoped digest credential, separate from
 server integration/provider credentials. Tenant ownership and exact origin checks
@@ -214,8 +214,8 @@ remain domain invariants. Browser/parent context cannot authorize provider use,
 private tenant selection, commerce mutations or a wider retrieval scope.
 
 Internal owner intake reloads active owner authority and explicitly selects tenant
-scope before calling the same durable Chat service. Broad management APIs and new
-browser presentation are deferred. Model tools cannot mutate commerce, select other
+scope before calling the same durable Chat service. Broad management APIs and
+merchant authority remain deferred. Model tools cannot mutate commerce, select other
 tenants/connections or grant approvals. Same-conversation summaries are untrusted
 context; they cannot override fresh product facts or confer private access.
 
@@ -223,6 +223,34 @@ No raw prompts/transcripts/reasoning/provider/tool payloads or credentials enter
 public projections, routine logs or hosted traces. Provider connection status is
 closed metadata. Raw key disclosure remains limited to immediate scoped creation
 or rotation handoff; no redisplay or general transcript/attempt export is provided.
+
+### Product-owner presentation
+
+Active global product owners use `/owner/login` → `/owner/stores` → the selected
+store’s Setup and Activity. This is technical platform administration, with no
+merchant membership or delegated staff principal. Each request reloads the
+database session and owner; mutations reauthorize and lock the active selected
+tenant before native context changes and their closed audit event commit.
+
+Owner sessions are encrypted, HttpOnly and SameSite=Lax, with Secure required in
+production. Native forms and private JSON actions require CSRF; owner bodies are
+capped at 16 KiB. Browser/private error formats are separate, no-store and bounded.
+Untrusted fields cannot assign status, settings, provider state, tenant scope or
+arbitrary key scopes. Inactive stores expose safe summaries and deny mutations.
+
+The browser issues only widget-chat, catalog-read and catalog-events keys, with
+optional future UTC expiry. Create/rotate returns the raw key once as private JSON.
+It never enters cookie/flash/storage/URL/diagnostics; its immediate DOM handoff
+clears on navigation. Rotation preserves the previous key until explicit revoke.
+An uncertain response requires list/revoke/reissue, with no automatic retry.
+
+Activity selects closed audit outcomes, daily domain counters and request receipts,
+checking both request and run tenant IDs. It excludes transcripts, raw metadata,
+prompts, tool/provider payloads, credentials and customer-history navigation.
+Financial facts retain exact Decimal strings and null versus zero; unknown
+currency/quota is unavailable. Status reads do not dispatch work. Commerce/provider
+credentials, OAuth import, operational recovery and owner provisioning remain
+private native operations.
 
 ## V2 chat HTTP contract
 
