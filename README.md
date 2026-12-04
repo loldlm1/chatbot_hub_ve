@@ -22,9 +22,15 @@ flowchart LR
     Engine --> Models[Model provider boundary]
 ```
 
-**Evidence boundary:** This is an independently developed private-product implementation undergoing portfolio publication review. The repository documents local verification and bounded provider/model acceptance separately; it does not establish a deployed production service, SLA, or general retrieval-quality benchmark. Live provider credentials and private commerce integrations are not needed for the documented synthetic lexical setup.
+**Evidence boundary:** This is a proprietary product implementation presented for engineering portfolio review. The repository documents local verification and bounded provider/model acceptance separately; it does not establish a deployed production service, SLA, or general retrieval-quality benchmark. Live provider credentials and private commerce integrations are not needed for the documented synthetic lexical setup.
 
 Start with [architecture](docs/architecture.md), the [RAG implementation](lib/agentic_assistant_platform_ve/rag/), its [tests](test/agentic_assistant_platform_ve/rag/), and the [operational guide](docs/operations.md). The detailed development and integration instructions follow.
+
+## Source availability and rights
+
+First-party source code, documentation and assets are proprietary. All rights reserved by their respective copyright holders. Public source availability is for inspection and portfolio review; it is not a general license to use, modify or redistribute first-party materials. Applicable law and GitHub's terms still apply.
+
+Third-party components remain governed by their own licenses. See the notices in [vendor/](vendor/) and the [pinned guidance attribution and licenses](.agents/skills/THIRD_PARTY_NOTICES.txt). This notice does not supersede any third-party license or grant rights to separately maintained integrations.
 
 ---
 
