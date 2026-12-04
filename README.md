@@ -1,4 +1,40 @@
-# Agentic Assistant Platform VE
+# Agentic Assistant Platform — Phoenix & RAG
+
+An Elixir/Phoenix backend for a multi-tenant, retrieval-grounded ecommerce assistant. The architecture separates transactional commerce (Rails), storefront presentation (Next.js), and assistant orchestration (Phoenix), so retrieved context never becomes the authority for stock, prices, or orders.
+
+## Engineering overview
+
+- **API design:** Versioned JSON APIs, scoped integration callbacks, idempotent chat turns, explicit cancellation/retry, and replayable server-sent events.
+- **Retrieval:** PostgreSQL full-text search and pgvector, sparse/dense retrieval, scoring, citations, and traceable context. Oban runs catalog synchronization, chunk indexing, and embedding work.
+- **Embeddings:** Provider boundary with a deterministic local-hash option for offline development and a Bumblebee/Nx/EXLA semantic option. The hash provider is a fixture-friendly fallback, not a semantic model.
+- **Security:** Tenant-derived authorization, scoped credentials, encrypted provider connections, and separated public and owner-facing transports.
+- **Verification:** ExUnit tests for retrieval, citations, grounding, embedding providers, and tenant boundaries; embedding benchmarks and semantic-readiness tooling.
+
+```mermaid
+flowchart LR
+    Store[Next.js storefront] --> API[Phoenix JSON / SSE]
+    Commerce[Rails commerce] --> Jobs[Oban indexing]
+    API --> Retrieval[Scoped hybrid retrieval]
+    Jobs --> DB[(PostgreSQL / pgvector)]
+    Retrieval --> DB
+    API --> Engine[Assistant orchestration]
+    Retrieval --> Engine
+    Engine --> Models[Model provider boundary]
+```
+
+**Evidence boundary:** This is a proprietary product implementation presented for engineering portfolio review. The repository documents local verification and bounded provider/model acceptance separately; it does not establish a deployed production service, SLA, or general retrieval-quality benchmark. Live provider credentials and private commerce integrations are not needed for the documented synthetic lexical setup.
+
+Start with [architecture](docs/architecture.md), the [RAG implementation](lib/agentic_assistant_platform_ve/rag/), its [tests](test/agentic_assistant_platform_ve/rag/), and the [operational guide](docs/operations.md). The detailed development and integration instructions follow.
+
+## Source availability and rights
+
+First-party source code, documentation and assets are proprietary. All rights reserved by their respective copyright holders. Public source availability is for inspection and portfolio review; it is not a general license to use, modify or redistribute first-party materials. Applicable law and GitHub's terms still apply.
+
+Third-party components remain governed by their own licenses. See the notices in [vendor/](vendor/) and the [pinned guidance attribution and licenses](.agents/skills/THIRD_PARTY_NOTICES.txt). This notice does not supersede any third-party license or grant rights to separately maintained integrations.
+
+---
+
+## Detailed project documentation
 
 Private multi-tenant Phoenix platform for a tenant's store assistant. Rails owns
 commerce; Next owns the public storefront. PostgreSQL/Ecto, Oban and local RAG
